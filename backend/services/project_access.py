@@ -145,10 +145,43 @@ def visible_id_set(db: Session, principal: Principal) -> frozenset:
     return frozenset(int(row[0]) for row in query.all())
 
 
+def _artifact_filter(principal: Principal):
+    """產物跟著明確分享走：自己建立的專案，或分享給自己的專案。
+
+    平台管理員「看得到所有專案」只含專案清單，不含別人的需求欄位、架構圖與成本方案。
+    """
+    shared_ids = select(ProjectShare.project_id).where(
+        ProjectShare.recipient_user_id == principal.user_id
+    )
+    return or_(
+        Project.owner_user_id == principal.user_id,
+        Project.id.in_(shared_ids),
+    )
+
+
+def artifacts_follow_project(db: Session, principal: Principal, project_id: int) -> bool:
+    if not principal.is_approved:
+        return False
+    return (
+        db.query(Project.id)
+        .filter(Project.id == project_id)
+        .filter(_artifact_filter(principal))
+        .first()
+        is not None
+    )
+
+
+def artifact_project_ids(db: Session, principal: Principal) -> frozenset:
+    if not principal.is_approved:
+        return frozenset()
+    rows = db.query(Project.id).filter(_artifact_filter(principal)).all()
+    return frozenset(int(row[0]) for row in rows)
+
+
 def diagram_visible_via_project(
     db: Session, principal: Principal, diagram: UserDiagram
 ) -> bool:
-    """圖掛在呼叫者看得到的專案的系統上。沒掛系統的圖不跟著專案走。"""
+    """圖掛在呼叫者擁有或被分享的專案的系統上。沒掛系統的圖不跟著專案走。"""
     if not principal.is_approved or diagram.system_id is None:
         return False
     project_id = (
@@ -156,24 +189,22 @@ def diagram_visible_via_project(
     )
     if project_id is None:
         return False
-    return can_see_project(db, principal, int(project_id))
+    return artifacts_follow_project(db, principal, int(project_id))
 
 
 def diagrams_on_visible_projects(
     db: Session, principal: Principal
 ) -> List[UserDiagram]:
-    """看得到的專案底下、已掛到系統的架構圖。未掛系統的圖仍只屬擁有者。"""
+    """自己的或被分享的專案底下、已掛到系統的架構圖。未掛系統的圖仍只屬擁有者。"""
     if not principal.is_approved:
         return []
-    query = (
+    return (
         db.query(UserDiagram)
         .join(System, UserDiagram.system_id == System.id)
         .join(Project, System.project_id == Project.id)
+        .filter(_artifact_filter(principal))
+        .all()
     )
-    usable = _usable_filter(principal)
-    if usable is not None:
-        query = query.filter(usable)
-    return query.all()
 
 
 def list_usable_projects(db: Session, principal: Principal) -> List[Project]:

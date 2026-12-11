@@ -771,7 +771,7 @@ echo "exit=$?"    # 必須為 0
 全部 DDL 包在**一個交易**內（PostgreSQL 的 DDL 可交易），並在 COMMIT **之前**
 逐項查證後條件，所以：
 
-> **結束碼 0 ⟺ 1 個 schema ＋ 5 張表 ＋ 9 個索引 ＋ 9 條 CHECK／UNIQUE ＋ 7 條外鍵
+> **結束碼 0 ⟺ 1 個 schema ＋ 5 張表 ＋ 9 個索引 ＋ 9 條 CHECK／UNIQUE ＋ 11 條外鍵
 > 刪除行為（逐欄核對；另驗 1 條必須不存在的外鍵）＋ 4 段表 COMMENT ＋ `memory` 的 grant ＋ 記憶專用角色 `cloud360_memory` 存在、對 `memory` 有 `USAGE`、讀不到 `public.users`
 > 全部存在。**
 >
@@ -782,6 +782,10 @@ echo "exit=$?"    # 必須為 0
 >
 > （CHECK／UNIQUE 由 8 條增為 9 條：`U19` 依 `[FD3]`=A 回補的
 > `ck_reselection_events_cause`。)
+>
+> （外鍵由 7 條增為 11 條：`project_shares` 的 `project_id`／`recipient_user_id`／
+> `shared_by_user_id`，以及 `project_audit_events.actor_user_id`。數字以
+> `EXPECTED_FK_DELETE_ACTIONS` 的筆數為準。）
 >
 > `U20` 起另加三條**欄位級**條件：`system_requirement_fields.updated_on_behalf_of`
 > 為 `character varying(64)`、該欄上沒有任何外鍵、同表 `updated_by` 指向 `users` 的

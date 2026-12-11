@@ -78,11 +78,11 @@ def list_visible_set_ids(db: Session, user_id: int) -> list[int]:
     ids = {int(r[0]) for r in owned} | {int(r[0]) for r in shared}
     from models import System, User, UserDiagram
     from services.hierarchy_facade import mint_principal
-    from services.project_access import visible_id_set
+    from services.project_access import artifact_project_ids
 
     user = db.query(User).filter(User.id == user_id).first()
     if user is not None:
-        project_ids = visible_id_set(db, mint_principal(user))
+        project_ids = artifact_project_ids(db, mint_principal(user))
         if project_ids:
             mounted = (
                 db.query(EstimateSet.id)

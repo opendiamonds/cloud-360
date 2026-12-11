@@ -629,16 +629,16 @@ class HierarchyFacade:
     ) -> list:
         """系統下已掛載的圖：`[(diagram_id, title), ...]`。**唯讀、冪等。**
 
-        看得到這個系統所屬專案的人，會看到專案底下全部已掛載的圖。
-        看不到的人回「查不到」（`HierarchyNotFound`），與系統不存在同一種結果。
+        專案擁有者與被分享的人，會看到該系統底下全部已掛載的圖。
+        其他人回「查不到」（`HierarchyNotFound`），與系統不存在同一種結果。
         """
         self._authorize(principal, "view")
         project_id = hierarchy_service.get_project_of_system(
             self._db, system_id=system_id
         )
-        from services.project_access import can_see_project
+        from services.project_access import artifacts_follow_project
 
-        if not can_see_project(self._db, principal, project_id):
+        if not artifacts_follow_project(self._db, principal, project_id):
             raise HierarchyNotFound(SYSTEM_NOT_FOUND_DETAIL)
         return hierarchy_service.list_diagrams_of_system(
             self._db, system_id=system_id, owner_user_id=None
@@ -665,7 +665,7 @@ class HierarchyFacade:
         self._authorize(principal, "view")
         owner_user_id: Optional[int] = principal.user_id
         if system_id is not None:
-            from services.project_access import can_see_project
+            from services.project_access import artifacts_follow_project
 
             try:
                 project_id = hierarchy_service.get_project_of_system(
@@ -673,7 +673,7 @@ class HierarchyFacade:
                 )
             except HierarchyNotFound:
                 return []
-            if can_see_project(self._db, principal, project_id):
+            if artifacts_follow_project(self._db, principal, project_id):
                 owner_user_id = None
         return hierarchy_service.list_diagram_changes(
             self._db,

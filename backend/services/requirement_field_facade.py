@@ -265,9 +265,9 @@ class RequirementFieldFacade:
         if role is None:
             # 專案分享不建立成員列。看得到這個專案的人，需求欄位跟專案一起可見；
             # 能不能改仍由上面的 K4 權限決定。看不到的人維持與「系統不存在」同一句。
-            from services.project_access import can_see_project
+            from services.project_access import artifacts_follow_project
 
-            if can_see_project(self._db, principal, project_id):
+            if artifacts_follow_project(self._db, principal, project_id):
                 return known_id
             self._log_denied(principal, action, known_id, "not_member")
             raise RequirementFieldNotFound(known_id)
