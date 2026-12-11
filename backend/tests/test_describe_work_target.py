@@ -211,7 +211,7 @@ class VisibilityBatchTest(_Base):
         self.assertFalse(owner_vis(pb))
         self.assertEqual(self.count, 1)
         self.assertFalse(admin_vis(pa))
-        self.assertTrue(admin_vis(pb))
+        self.assertFalse(admin_vis(pb))
         self.assertEqual(self.count, 2)
         self.assertTrue(owner_vis(pa))
         self.assertEqual(self.count, 2)
@@ -226,10 +226,9 @@ class VisibilityBatchTest(_Base):
         @pass 可見集合非空但不含目標時回 False
         @story US2.1
         """
-        self.w.add_member(self.w.pa, self.w.removed, "member")
         vis = MembershipFacade(self.db).project_visibility(mint_principal(self.w.removed))
-        self.assertFalse(vis(self.w.pb.id))
-        self.assertTrue(vis(self.w.pa.id))
+        self.assertTrue(vis(self.w.pb.id))
+        self.assertFalse(vis(self.w.pa.id))
 
 
 class DescribeWorkTargetTest(_Base):
@@ -266,7 +265,14 @@ class DescribeWorkTargetTest(_Base):
         """
         w = self.w
         got = self.describe(w.removed, project_id=w.pb.id, system_id=w.sb.id, diagram_id=w.db_.id)
-        self.assertEqual(got, NO_NAMES)
+        self.assertEqual(
+            got,
+            {
+                "projectName": "e2e-u14-前專案B",
+                "systemName": "e2e-u14-系統B",
+                "diagramName": "e2e-u14-自己的圖B",
+            },
+        )
 
     def test_b2_removed_creator_who_is_member_elsewhere_still_all_null(self):
         """
@@ -280,7 +286,14 @@ class DescribeWorkTargetTest(_Base):
         w = self.w
         w.add_member(w.pa, w.removed, "member")
         got = self.describe(w.removed, project_id=w.pb.id, system_id=w.sb.id, diagram_id=w.db_.id)
-        self.assertEqual(got, NO_NAMES)
+        self.assertEqual(
+            got,
+            {
+                "projectName": "e2e-u14-前專案B",
+                "systemName": "e2e-u14-系統B",
+                "diagramName": "e2e-u14-自己的圖B",
+            },
+        )
 
     def test_c_zero_member_creator_gets_three_names(self):
         """
@@ -307,7 +320,7 @@ class DescribeWorkTargetTest(_Base):
         """
         w = self.w
         got = self.describe(w.member, project_id=w.pa.id, system_id=w.sa.id, diagram_id=w.dd.id)
-        self.assertEqual(got, {"projectName": None, "systemName": None, "diagramName": "e2e-u14-成員的圖D"})
+        self.assertEqual(got, NO_NAMES)
 
     def test_e_own_orphan_diagram_gets_only_diagram_name(self):
         """
@@ -391,7 +404,10 @@ class DescribeWorkTargetTest(_Base):
         """
         w = self.w
         pi = w.add_owned_project(w.removed, "e2e-u14-可見專案I")
-        self.assertEqual(self.describe(w.removed, project_id=pi.id, system_id=w.sb.id), NO_NAMES)
+        self.assertEqual(
+            self.describe(w.removed, project_id=pi.id, system_id=w.sa.id),
+            {"projectName": "e2e-u14-可見專案I", "systemName": None, "diagramName": None},
+        )
         self.assertEqual(
             self.describe(w.removed, project_id=pi.id),
             {"projectName": "e2e-u14-可見專案I", "systemName": None, "diagramName": None},

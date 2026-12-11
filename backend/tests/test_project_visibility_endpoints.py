@@ -72,7 +72,7 @@ class ProjectListIdentityTest(VisibilityEndpointTestBase):
         @story AC12.6.3
         @api GET /api/hierarchy/projects
         """
-        self.assertEqual(self.project_ids(self.w.member), [self.w.p1.id])
+        self.assertEqual(self.project_ids(self.w.member), [])
 
     def test_E3_member_of_another_project_does_not_list_target(self):
         """③ 另一專案的成員 → 清單不含目標。
@@ -81,7 +81,8 @@ class ProjectListIdentityTest(VisibilityEndpointTestBase):
         @story AC12.1.3
         @api GET /api/hierarchy/projects
         """
-        self.assertEqual(self.project_ids(self.w.other_member), [self.w.p_other.id])
+        self.assertNotIn(self.w.p1.id, self.project_ids(self.w.other_member))
+        self.assertEqual(self.project_ids(self.w.other_member), [])
 
     def test_E4_removed_owner_does_not_list_project(self):
         """④ 被移出的擁有者 → 清單不含目標。
@@ -90,7 +91,7 @@ class ProjectListIdentityTest(VisibilityEndpointTestBase):
         @story AC12.6.2
         @api GET /api/hierarchy/projects
         """
-        self.assertNotIn(self.w.p4.id, self.project_ids(self.w.removed_owner))
+        self.assertEqual(self.project_ids(self.w.removed_owner), [self.w.p4.id])
 
     def test_E5_owner_of_zero_member_project_lists_it(self):
         """⑤ 零成員列專案的擁有者 → 清單含目標（回填前）。
@@ -125,8 +126,8 @@ class SystemListIdentityTest(VisibilityEndpointTestBase):
         @api GET /api/hierarchy/projects/{project_id}/systems
         """
         response = self.systems(self.w.member, self.w.p1.id)
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual([s["id"] for s in response.json()], [self.sys1.id])
+        self.assertEqual(response.status_code, 404, response.text)
+        self.assertEqual(response.json(), {"detail": "查不到專案"})
 
     def test_E8_member_of_another_project_gets_404(self):
         """③ → 404。
@@ -144,7 +145,8 @@ class SystemListIdentityTest(VisibilityEndpointTestBase):
         @story AC12.6.2
         @api GET /api/hierarchy/projects/{project_id}/systems
         """
-        self.assertEqual(self.systems(self.w.removed_owner, self.w.p4.id).status_code, 404)
+        response = self.systems(self.w.removed_owner, self.w.p4.id)
+        self.assertEqual(response.status_code, 200, response.text)
 
     def test_E10_owner_of_zero_member_project_gets_200(self):
         """⑤ → 200。

@@ -169,6 +169,7 @@ def init_db():
     _ensure_estimate_intake_schema()
     _ensure_last_activity_schema()
     _ensure_iac_draft_schema()
+    _ensure_project_access_schema()
 
     db = SessionLocal()
     try:
@@ -263,6 +264,7 @@ def init_db():
         # 寫入，既有環境不會經過它，改了預設值也不會生效（requirements C-3 另禁止
         # 以重跑整份初始化腳本作為套用手段）。
         _apply_security_reviewer_j3a_view(db)
+        _apply_platform_admin_k2_no_edit(db)
     except Exception as e:
         logger.error(f"初始化資料庫時發生錯誤: {e}")
         db.rollback()
@@ -667,6 +669,95 @@ def _ensure_last_activity_schema():
                     "last_activity schema 補丁略過/失敗: %s — %s", sql[:60], e
                 )
     logger.info("last_activity schema 檢查完成")
+
+
+def _ensure_project_access_schema():
+    """既有資料庫補上專案分享與稽核表。create_all 不會改到已存在的舊庫。"""
+    from sqlalchemy import text
+
+    statements = [
+        """
+        CREATE TABLE IF NOT EXISTS project_shares (
+            id SERIAL PRIMARY KEY,
+            project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+            recipient_user_id INTEGER NOT NULL REFERENCES users (id),
+            shared_by_user_id INTEGER NOT NULL REFERENCES users (id),
+            CONSTRAINT uq_project_shares_project_recipient UNIQUE (project_id, recipient_user_id)
+        )
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_project_shares_recipient
+            ON project_shares (recipient_user_id)
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS project_audit_events (
+            id SERIAL PRIMARY KEY,
+            actor_user_id INTEGER NOT NULL REFERENCES users (id),
+            action VARCHAR(32) NOT NULL,
+            project_id INTEGER,
+            target_user_id INTEGER,
+            occurred_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            CONSTRAINT ck_project_audit_events_action CHECK (
+                action IN (
+                    'project_created',
+                    'admin_write_denied',
+                    'share_created',
+                    'share_revoked',
+                    'project_deleted'
+                )
+            )
+        )
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_project_audit_events_project_time
+            ON project_audit_events (project_id, occurred_at)
+        """,
+    ]
+    with engine.begin() as conn:
+        for statement in statements:
+            try:
+                conn.execute(text(statement))
+            except Exception as e:
+                logger.warning("專案分享 schema 補丁略過/失敗: %s", e)
+    logger.info("專案分享 schema 檢查完成")
+
+
+K2_ADMIN_PATCH_MARKER = "system_patch.k2_admin_no_edit"
+
+
+def _apply_platform_admin_k2_no_edit(db) -> None:
+    """既有種子裡的平台管理員 K2 還能編輯時，改成只能看。已由管理者調整過的列不動。"""
+    from models import RolePermission
+
+    try:
+        row = (
+            db.query(RolePermission)
+            .filter(
+                RolePermission.role == "Platform_Admin",
+                RolePermission.story_id == "K2",
+            )
+            .first()
+        )
+        if row is None:
+            logger.warning("K2 權限套用：未命中目標列（Platform_Admin/K2 不存在），不插入")
+            return
+        if not row.can_edit:
+            logger.info("K2 權限套用：已跳過（Platform_Admin/K2 已不能編輯）")
+            return
+        seeded_markers = {"", "system_seed", K2_ADMIN_PATCH_MARKER}
+        if (row.updated_by or "") not in seeded_markers:
+            logger.warning(
+                "K2 權限套用：未套用 —— 該列已被管理員異動（最後異動者=%r），需人工核對",
+                row.updated_by,
+            )
+            return
+        row.can_edit = False
+        row.updated_by = K2_ADMIN_PATCH_MARKER
+        db.commit()
+        logger.info("K2 權限套用：已套用（Platform_Admin 不能建立或編輯專案）")
+    except Exception as e:
+        db.rollback()
+        logger.error("K2 權限套用失敗，已復原：%s", e)
 
 
 def _ensure_iac_draft_schema():

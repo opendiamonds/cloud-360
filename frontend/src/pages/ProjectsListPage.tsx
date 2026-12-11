@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/auth-context';
 import { LiveRegion } from '../components/LiveRegion';
 import { createFanoutQueue, FanoutCancelled } from '../projects/fanoutQueue';
+import { ProjectShareControls } from '../projects/ProjectShareControls';
 import {
   listProjects,
   listSystems,
@@ -82,10 +83,14 @@ const ProjectListError: React.FC<{ onRetry: () => void }> = ({ onRetry }) => (
   </div>
 );
 
-const ProjectListRow: React.FC<{ project: ProjectOut; systems: RowSystems | undefined }> = ({
-  project,
-  systems,
-}) => {
+const ProjectListRow: React.FC<{
+  project: ProjectOut;
+  systems: RowSystems | undefined;
+  token: string;
+  canShare: boolean;
+  canDelete: boolean;
+  onRefresh: () => void;
+}> = ({ project, systems, token, canShare, canDelete, onRefresh }) => {
   let count: string;
   let second: string;
   let state: 'loading' | 'ok' | 'failed';
@@ -127,6 +132,13 @@ const ProjectListRow: React.FC<{ project: ProjectOut; systems: RowSystems | unde
         >
           {second}
         </p>
+        <ProjectShareControls
+          token={token}
+          project={project}
+          canShare={canShare}
+          canDelete={canDelete}
+          onRefresh={onRefresh}
+        />
       </div>
       <Link
         to={`/projects/${project.id}?tab=overview`}
@@ -141,8 +153,9 @@ const ProjectListRow: React.FC<{ project: ProjectOut; systems: RowSystems | unde
 };
 
 export const ProjectsListPage: React.FC = () => {
-  const { token, can } = useAuth();
+  const { token, user, can } = useAuth();
   const canCreate = can('K2', 'edit');
+  const canShare = can('K2', 'edit');
 
   const [status, setStatus] = useState<ListStatus>('loading');
   const [projects, setProjects] = useState<ProjectOut[]>([]);
@@ -204,7 +217,7 @@ export const ProjectsListPage: React.FC = () => {
     <div className="p-6" data-testid="projects-list-page">
       <LiveRegion message={liveMsg} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-900">專案</h1>
+        <h1 className="text-xl font-bold text-gray-900">我的專案</h1>
         {canCreate && (
           <Link
             to="/projects/new"
@@ -226,6 +239,13 @@ export const ProjectsListPage: React.FC = () => {
               key={project.id}
               project={project}
               systems={systemsByProject.get(project.id)}
+              token={token ?? ''}
+              canShare={canShare}
+              canDelete={
+                user?.role === 'Platform_Admin' ||
+                (user?.id !== undefined && user.id === project.owner_user_id)
+              }
+              onRefresh={handleRetry}
             />
           ))}
         </ul>

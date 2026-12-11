@@ -315,6 +315,9 @@ async function setupApp(page: Page, state: ApiState): Promise<Recorder> {
     const url = new URL(req.url());
     const path = url.pathname;
     const method = req.method();
+    if (method === 'GET' && path.endsWith('/api/hierarchy/projects/shared')) {
+      return fulfillJson(route, 200, []);
+    }
     if (method === 'GET' && path.endsWith('/api/hierarchy/projects')) {
       return fulfillJson(route, state.projectsStatus, state.projectsStatus === 200 ? state.projects : { detail: '讀取失敗' });
     }
@@ -428,12 +431,12 @@ const pathnameChanges = (paths: string[]) =>
 
 test.describe('U23 project pages', () => {
   /**
-   * @purpose Sidebar「專案」入口與 /projects 路由以 K2 view 把關，兩者同一判定。
+   * @purpose Sidebar「專案管理」與 /projects 路由以 K2 view 把關，兩者同一判定。
    * @api GET /api/hierarchy/projects -> 200 | 可見的專案清單
-   * @ui /projects | 專案清單頁；Sidebar 的「專案」項
+   * @ui /projects | 我的專案清單頁；Sidebar 的「專案管理」群組
    * @given 兩個瀏覽器環境，唯一差異是 K2 的 view 旗標
-   * @step 以具 K2 view 的帳號開啟 /projects | Sidebar 有「專案」，清單頁的 h1 為「專案」
-   * @step 以 K2 三旗標皆 false 的帳號開啟 /memory | Sidebar 沒有「專案」
+   * @step 以具 K2 view 的帳號開啟 /projects | Sidebar 有「我的專案」與「共享專案」，清單頁的 h1 為「我的專案」
+   * @step 以 K2 三旗標皆 false 的帳號開啟 /memory | Sidebar 沒有「我的專案」
    * @step 同一帳號直接開啟 /projects | 被導向 /403
    * @pass 有權者看得到入口與頁面；無權者既看不到入口、也進不了頁面
    * @story US11.1
@@ -444,8 +447,10 @@ test.describe('U23 project pages', () => {
     const allowed = defaultState();
     await setupApp(allow, allowed);
     await allow.goto('/projects');
-    await expect(allow.getByTestId('sidebar-projects-link')).toBeVisible();
-    await expect(allow.getByRole('heading', { level: 1, name: '專案' })).toBeVisible();
+    await expect(allow.getByTestId('nav-project-management')).toBeVisible();
+    await expect(allow.getByTestId('sidebar-projects-link')).toHaveText('我的專案');
+    await expect(allow.getByTestId('sidebar-shared-projects-link')).toHaveText('共享專案');
+    await expect(allow.getByRole('heading', { level: 1, name: '我的專案', exact: true })).toBeVisible();
     await allowCtx.close();
 
     const denyCtx = await browser.newContext();
@@ -456,6 +461,7 @@ test.describe('U23 project pages', () => {
     await deny.goto('/memory');
     await expect(deny.getByText(SELF_NAME)).toBeVisible();
     await expect(deny.getByTestId('sidebar-projects-link')).toHaveCount(0);
+    await expect(deny.getByTestId('sidebar-shared-projects-link')).toHaveCount(0);
     await deny.goto('/projects');
     await expect(deny).toHaveURL(/\/403$/);
     await denyCtx.close();
@@ -556,16 +562,16 @@ test.describe('U23 project pages', () => {
   });
 
   /**
-   * @purpose 建立系統只對擁有者且具 K2 edit 者出現；成功後系統數由重讀清單得出（0→1）且不換頁；pending 期間連點只發一次。
+   * @purpose 建立系統對看得到這個專案、且具 K2 edit 的人出現，含別人的專案；成功後系統數由重讀清單得出（0→1）且不換頁；pending 期間連點只發一次。
    * @api POST /api/hierarchy/projects/{project_id}/systems -> 201 | 建立系統
    * @api GET /api/hierarchy/projects/{project_id}/systems -> 200 | 建立後重讀系統清單
    * @ui /projects/:projectId | 總覽籤「系統 N」與建立系統動作
    * @given 擁有者的專案（0 個系統）與他人擁有的專案各一；建立端點延遲 600 ms
-   * @step 開啟他人擁有的專案總覽 | 沒有「建立系統」
+   * @step 開啟他人擁有、自己看得到且具 K2 edit 的專案總覽 | 有「建立系統」
    * @step 開啟自己擁有的專案總覽 | 「系統 0」旁有「建立系統」
    * @step 輸入名稱後連點送出兩次 | 只發出一次 POST
    * @step 等待完成 | 「系統 1」，pathname 不變
-   * @pass 擁有者條件成立才渲染；計數 0→1；POST 恰 1 次；pathname 變更 0 次
+   * @pass 看得到且具編輯權才渲染；計數 0→1；POST 恰 1 次；pathname 變更 0 次
    * @story US11.1
    */
   test('shows the create-system action only to the owner and recounts systems after creating one', async ({
@@ -579,7 +585,7 @@ test.describe('U23 project pages', () => {
 
     await page.goto(detailUrl('overview', 11));
     await expect(page.getByTestId('project-count-systems')).toHaveText('系統 0');
-    await expect(page.getByTestId('system-create-action')).toHaveCount(0);
+    await expect(page.getByTestId('system-create-action')).toBeVisible();
 
     await page.goto(detailUrl());
     await expect(page.getByTestId('project-count-systems')).toHaveText('系統 0');
@@ -943,7 +949,7 @@ test.describe('U23 project pages', () => {
    * @api GET /api/hierarchy/diagram-changes -> 500 | 某系統的變更紀錄讀取失敗
    * @ui /projects/:projectId | 總覽籤「最近變更」
    * @given 兩個系統共 7 筆變更（含兩筆 created_at 為 null、兩筆同時間）
-   * @step 開啟總覽 | 標示文字逐字為「只含經大腦、已歸屬系統、且為你自己擁有之圖的變更」；恰 5 列，順序為 6、5、4、3、2
+   * @step 開啟總覽 | 標示文字逐字為「只含經大腦、已歸屬這個專案的變更」；恰 5 列，順序為 6、5、4、3、2
    * @step 沒有任何變更的專案 | 顯示「沒有符合條件的變更紀錄」
    * @step 第二個系統的變更紀錄回 500 | 顯示「部分變更無法取得」，第一個系統的列仍在
    * @pass 部分來源不被呈現成完整歷史；排序決定性
@@ -974,7 +980,7 @@ test.describe('U23 project pages', () => {
     await setupApp(page, state);
     await page.goto(detailUrl('overview'));
     await expect(page.getByTestId('project-recent-changes-scope')).toHaveText(
-      '只含經大腦、已歸屬系統、且為你自己擁有之圖的變更'
+      '只含經大腦、已歸屬這個專案的變更'
     );
     const rows = page.locator('[data-testid^="project-recent-change-"]');
     await expect(rows).toHaveCount(5);
@@ -1251,7 +1257,7 @@ test.describe('Diagram attach to system', () => {
    * @api PUT /api/hierarchy/diagrams/{diagram_id}/system -> 200 | 掛載與取消
    * @ui /projects/:projectId | 總覽籤「系統的架構圖」區
    * @given 擁有者，專案 10 有系統 e2e-system-1；我有一張未掛載的圖 e2e-diagram-a
-   * @step 開啟總覽 | 系統列顯示「這個系統還沒有掛上你的架構圖」
+   * @step 開啟總覽 | 系統列顯示「這個系統還沒有架構圖」
    * @step 在下拉選 e2e-diagram-a 並按「掛上」 | PUT 本體 system_id=100；狀態列「已掛到系統」；系統列出現 e2e-diagram-a
    * @step 按「取消掛載「e2e-diagram-a」」 | PUT 本體 system_id=null；系統列回到空說明
    * @pass 兩次 PUT 本體正確且畫面隨之更新
@@ -1265,7 +1271,7 @@ test.describe('Diagram attach to system', () => {
     ]);
     await page.goto(detailUrl('overview'));
     const row = page.getByTestId('system-diagrams-100');
-    await expect(row).toContainText('這個系統還沒有掛上你的架構圖');
+    await expect(row).toContainText('這個系統還沒有架構圖');
 
     await row.getByRole('combobox').selectOption('7');
     await row.getByRole('button', { name: '掛上' }).click();
@@ -1276,7 +1282,28 @@ test.describe('Diagram attach to system', () => {
 
     await row.getByRole('button', { name: '取消掛載「e2e-diagram-a」' }).click();
     await expect(page.getByTestId('system-diagrams-status')).toHaveText('已取消掛載');
-    await expect(row).toContainText('這個系統還沒有掛上你的架構圖');
+    await expect(row).toContainText('這個系統還沒有架構圖');
+  });
+
+  /**
+   * @purpose 專案被分享後，系統上別人的架構圖要列出來，但不能取消別人的掛載。
+   * @api GET /api/collab/diagrams -> 200 | 已掛在本系統、is_owner 為 false 的圖
+   * @ui /projects/:projectId | 總覽籤「系統的架構圖」區
+   * @given 看得到專案 10；系統 100 上掛著別人的圖「別人的架構圖」
+   * @step 開啟總覽 | 系統列出現「別人的架構圖」，沒有「取消掛載」按鈕
+   * @pass 圖名在系統列內，取消掛載按鈕數量為 0
+   * @story US14.1
+   */
+  test('lists a shared project diagram without a detach control', async ({ page }) => {
+    const state = detailWorld(1);
+    await setupApp(page, state);
+    await withDiagrams(page, [
+      { id: 8, title: '別人的架構圖', is_owner: false, system_id: 100, updated_at: '2026-11-01T00:00:00Z' },
+    ]);
+    await page.goto(detailUrl('overview'));
+    const row = page.getByTestId('system-diagrams-100');
+    await expect(row.getByTestId('system-diagram-item')).toContainText('別人的架構圖');
+    await expect(row.getByRole('button', { name: /取消掛載/ })).toHaveCount(0);
   });
 
   /**
@@ -1301,7 +1328,7 @@ test.describe('Diagram attach to system', () => {
     await row.getByRole('combobox').selectOption('7');
     await row.getByRole('button', { name: '掛上' }).click();
     await expect(page.getByTestId('system-diagrams-status')).toHaveText('查不到系統');
-    await expect(row).toContainText('這個系統還沒有掛上你的架構圖');
+    await expect(row).toContainText('這個系統還沒有架構圖');
   });
 });
 
@@ -1477,12 +1504,12 @@ test.describe('Project page brain entry', () => {
   });
 
   /**
-   * @purpose 頂端統計列的架構圖計數＝我掛在本專案各系統的圖數；別的專案的系統、未掛載、別人分享的圖都不算。
-   * @api GET /api/collab/diagrams -> 200 | 我的圖與目前歸屬（分享給我的圖 system_id 一律 null）
+   * @purpose 頂端統計列的架構圖計數＝掛在本專案各系統的圖數，含別人掛上、跟著專案一起看到的圖。別的專案的系統與未掛載的圖不算。
+   * @api GET /api/collab/diagrams -> 200 | 看得到的圖與目前歸屬
    * @ui /projects/:projectId | 總覽籤「架構圖」計數
-   * @given 專案 10 有系統 100、101；我的圖：兩張掛 100、一張掛 101、一張掛其他專案的系統 999、一張未掛；另有一張別人分享給我的圖
-   * @step 開啟總覽 | 「架構圖」計數為 3，並註明「你掛在這個專案各系統的架構圖」
-   * @pass 數字恰為 3（不是 0、不是 4、不是 6，也不是「尚無法取得」）
+   * @given 專案 10 有系統 100、101；三張自己的圖掛在這兩個系統、一張別人的圖也掛在 100、一張掛其他專案的系統 999、一張未掛、一張只被單張分享且沒有系統
+   * @step 開啟總覽 | 「架構圖」計數為 4，並註明「掛在這個專案各系統的架構圖」
+   * @pass 數字恰為 4（不是 0、不是 3、不是 7，也不是「尚無法取得」）
    * @story US14.4
    */
   test('counts my diagrams attached to the systems of this project', async ({ page }) => {
@@ -1494,10 +1521,11 @@ test.describe('Project page brain entry', () => {
       { id: 24, title: 'e2e-d', is_owner: true, system_id: 999, updated_at: '2026-11-01T00:00:00Z' },
       { id: 25, title: 'e2e-e', is_owner: true, system_id: null, updated_at: '2026-11-01T00:00:00Z' },
       { id: 26, title: 'e2e-f', is_owner: false, system_id: null, updated_at: '2026-11-01T00:00:00Z' },
+      { id: 27, title: 'e2e-shared', is_owner: false, system_id: 100, updated_at: '2026-11-01T00:00:00Z' },
     ]);
     await page.goto(detailUrl('overview'));
-    await expect(page.getByTestId('project-count-diagrams-value')).toHaveText('3');
-    await expect(page.getByTestId('project-count-diagrams')).toContainText('你掛在這個專案各系統的架構圖');
+    await expect(page.getByTestId('project-count-diagrams-value')).toHaveText('4');
+    await expect(page.getByTestId('project-count-diagrams')).toContainText('掛在這個專案各系統的架構圖');
     await expect(page.getByTestId('project-count-diagrams')).not.toContainText('尚無法取得');
   });
 
