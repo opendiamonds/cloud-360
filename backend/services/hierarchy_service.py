@@ -18,7 +18,16 @@ from typing import FrozenSet, List, NamedTuple, Optional, Sequence
 
 from sqlalchemy.orm import Session
 
-from models import DiagramChangeRecord, Project, System, UserDiagram
+from models import (
+    DiagramChangeRecord,
+    Project,
+    ProjectAuditEvent,
+    ProjectMember,
+    ProjectShare,
+    System,
+    SystemRequirementField,
+    UserDiagram,
+)
 from services.hierarchy_facade import (
     PROJECT_NOT_FOUND_DETAIL,
     SYSTEM_NOT_FOUND_DETAIL,
@@ -179,22 +188,70 @@ def create_system(db: Session, *, project_id: int, name: str) -> System:
 # ---------------------------------------------------------------------------
 
 
-def delete_project(db: Session, *, project_id: int) -> None:
-    """`W6`（專案）。呼叫端已完成 `BR6.5` 的擁有者檢查。"""
+def delete_project(
+    db: Session, *, project_id: int, actor_user_id: Optional[int] = None
+) -> None:
+    """刪除專案，並在同一筆交易清掉系統、成員與分享。架構圖只解除掛載。
+
+    預設專案仍拒絕。任一步失敗則整筆回滾。`before_commit` 僅供測試注入失敗。
+    """
     project = db.query(Project).filter(Project.id == project_id).first()
     if project is None:
         raise HierarchyNotFound(PROJECT_NOT_FOUND_DETAIL)
-    # BR4.2：預設組不可刪除（保護遷移的冪等性載體）
     if project.is_default:
         raise HierarchyConflictError("預設專案不可刪除")
-    # BR4.4：底下仍有系統即拒絕，**訊息須含剩餘系統數**
-    remaining = db.query(System).filter(System.project_id == project_id).count()
-    if remaining > 0:
-        raise HierarchyConflictError(
-            f"專案底下仍有 {remaining} 個系統，請先刪除它們"
+    owner_user_id = project.owner_user_id
+    try:
+        system_ids = [
+            row[0]
+            for row in db.query(System.id).filter(System.project_id == project_id).all()
+        ]
+        if system_ids:
+            (
+                db.query(UserDiagram)
+                .filter(UserDiagram.system_id.in_(system_ids))
+                .update({UserDiagram.system_id: None}, synchronize_session=False)
+            )
+            (
+                db.query(SystemRequirementField)
+                .filter(SystemRequirementField.system_id.in_(system_ids))
+                .delete(synchronize_session=False)
+            )
+            (
+                db.query(System)
+                .filter(System.id.in_(system_ids))
+                .delete(synchronize_session=False)
+            )
+        (
+            db.query(ProjectShare)
+            .filter(ProjectShare.project_id == project_id)
+            .delete(synchronize_session=False)
         )
-    db.delete(project)
-    db.commit()
+        (
+            db.query(ProjectMember)
+            .filter(ProjectMember.project_id == project_id)
+            .delete(synchronize_session=False)
+        )
+        db.delete(project)
+        if actor_user_id is not None:
+            target = owner_user_id if actor_user_id != owner_user_id else None
+            db.add(
+                ProjectAuditEvent(
+                    actor_user_id=actor_user_id,
+                    action="project_deleted",
+                    project_id=project_id,
+                    target_user_id=target,
+                )
+            )
+        hook = getattr(delete_project, "before_commit", None)
+        if hook is not None:
+            hook(db)
+        db.commit()
+    except (HierarchyNotFound, HierarchyConflictError):
+        raise
+    except Exception:
+        db.rollback()
+        raise
     logger.info("刪除專案 %s", project_id)
 
 
@@ -286,25 +343,20 @@ def set_diagram_system(
 
 
 def list_diagrams_of_system(
-    db: Session, *, system_id: int, owner_user_id: int
+    db: Session, *, system_id: int, owner_user_id: Optional[int] = None
 ) -> List[tuple]:
-    """`U12 work-orchestrator` 的跨單元新增（`U12` functional-spec 2.4）。
+    """該系統下已掛載的圖的 `(diagram_id, title)`，依 id 遞增。
 
-    回傳該系統下、由 `owner_user_id` 擁有的圖的 `(diagram_id, title)`，依 id 遞增。
-    `system_id` 為空的圖不屬於任何系統（`OPEN-H11`：三條建圖路徑都不傳它，故
-    這條查詢在現況下多半回空清單——那是如實的結果，不是錯誤）。
-
-    擁有者範圍由 facade 先以 `assert_system_owned_by` 確認系統屬於呼叫者；本函式
-    另以 `user_diagrams.user_id` 過濾，使同一系統下他人的圖不會被列出
-    （`BR6.3`：圖的可見性以圖自身的擁有者判定）。
+    `owner_user_id` 有值時只回那個人的圖。`None` 表示呼叫端已確認看得到
+    這個系統所屬的專案，專案底下的圖全部列出。沒掛系統的圖不會出現。
     """
-    rows = (
+    query = (
         db.query(UserDiagram.id, UserDiagram.title)
         .filter(UserDiagram.system_id == system_id)
-        .filter(UserDiagram.user_id == owner_user_id)
-        .order_by(UserDiagram.id.asc())
-        .all()
     )
+    if owner_user_id is not None:
+        query = query.filter(UserDiagram.user_id == owner_user_id)
+    rows = query.order_by(UserDiagram.id.asc()).all()
     return [(int(row[0]), row[1]) for row in rows]
 
 def resolve_work_target(
@@ -456,21 +508,21 @@ def record_diagram_change(
 def list_diagram_changes(
     db: Session,
     *,
-    owner_user_id: int,
+    owner_user_id: Optional[int],
     label: Optional[str] = None,
     system_id: Optional[int] = None,
 ) -> List[DiagramChangeRecord]:
-    """`W5`／`W8`。`BR6.3`：以架構圖的 `user_id` 判定可見性，不上溯系統。
+    """變更紀錄。`owner_user_id` 有值時只含那個人的圖。
 
-    **以 `system_id` 為條件時，`system_id` 為空的圖一律查不到**
-    ——那是 `OPEN-H11` 的直接後果（新建的圖從未被指派系統歸屬），
-    不是本函式的缺陷。以 `label` 查詢不受影響。
+    以系統查詢、且呼叫端看得到該專案時，facade 傳 `None`，列出該系統下所有圖的紀錄。
+    沒掛系統的圖在以 `system_id` 查詢時仍然查不到。
     """
     query = (
         db.query(DiagramChangeRecord)
         .join(UserDiagram, DiagramChangeRecord.diagram_id == UserDiagram.id)
-        .filter(UserDiagram.user_id == owner_user_id)
     )
+    if owner_user_id is not None:
+        query = query.filter(UserDiagram.user_id == owner_user_id)
     if label is not None:
         query = query.filter(DiagramChangeRecord.requirement_label == label)
     if system_id is not None:

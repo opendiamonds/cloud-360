@@ -52,7 +52,7 @@ export const ProjectCreatePage: React.FC = () => {
       <LiveRegion message={liveMsg} />
       <nav aria-label="麵包屑" className="mb-2 text-sm text-gray-500">
         <Link to="/projects" className="hover:underline">
-          專案
+          我的專案
         </Link>
         <span aria-hidden="true"> / </span>
         <span>建立專案</span>

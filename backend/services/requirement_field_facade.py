@@ -263,9 +263,12 @@ class RequirementFieldFacade:
         except MembershipNotFound as exc:
             raise RequirementFieldNotFound(known_id) from exc
         if role is None:
-            # 合併前必修第 14 項（`[PP-MB14]`=A）：非成員對外回 404，與「系統不存在」
-            # 逐位元相同（`RequirementFieldNotFound` 的訊息不含 id），不以 403／404
-            # 洩漏該系統存在；拒絕 WARNING 照記（reason=not_member），稽核不消失。
+            # 專案分享不建立成員列。看得到這個專案的人，需求欄位跟專案一起可見；
+            # 能不能改仍由上面的 K4 權限決定。看不到的人維持與「系統不存在」同一句。
+            from services.project_access import artifacts_follow_project
+
+            if artifacts_follow_project(self._db, principal, project_id):
+                return known_id
             self._log_denied(principal, action, known_id, "not_member")
             raise RequirementFieldNotFound(known_id)
         return known_id

@@ -32,7 +32,8 @@ import logging
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
@@ -121,6 +122,42 @@ class DiagramSystemOut(BaseModel):
 
 class CreateSystemIn(BaseModel):
     name: str
+
+
+class ShareIn(BaseModel):
+    recipient_user_id: int
+
+
+class ShareOut(BaseModel):
+    share_id: int
+    project_id: int
+    recipient_user_id: int
+    shared_by_user_id: int
+    already_shared: bool
+
+
+class ShareRowOut(BaseModel):
+    share_id: int
+    recipient_user_id: int
+    username: str
+
+
+class ShareUserOut(BaseModel):
+    id: int
+    username: str
+
+
+class MemberNameOut(BaseModel):
+    user_id: int
+    username: str
+
+
+class DeletionPreviewOut(BaseModel):
+    project_id: int
+    name: str
+    systems: List[str]
+    members: List[MemberNameOut]
+    shares: List[ShareRowOut]
 
 
 CONFLICT_RESPONSE = {
@@ -217,8 +254,175 @@ def create_project(
         raise _translate(exc) from exc
 
 
-# ---------------------------------------------------------------------------
-# 3 / 4：系統（`W7` 列舉、`W2` 建立）
+@router.get("/projects/shared", response_model=List[ProjectOut])
+def list_shared_projects(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """分享給呼叫者、且不是他建立的專案。沒有檢視權時是 403，不是空清單。"""
+    try:
+        return _facade(db).list_shared_projects(mint_principal(current_user))
+    except Exception as exc:  # noqa: BLE001
+        raise _translate(exc) from exc
+
+
+def _access_http(exc: Exception) -> HTTPException:
+    from services.project_access import ProjectAccessRejected
+
+    if isinstance(exc, ProjectAccessRejected):
+        return HTTPException(status_code=exc.status_code, detail=exc.detail)
+    return _translate(exc)
+
+
+@router.get(
+    "/projects/share-users",
+    response_model=List[ShareUserOut],
+    responses={403: {"description": "沒有編輯專案的權限"}},
+)
+def list_project_share_users(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """分享下拉選單用的使用者。依帳號名稱排序。"""
+    from services import project_access
+
+    try:
+        rows = project_access.list_share_users(db, mint_principal(current_user))
+    except Exception as exc:  # noqa: BLE001
+        raise _access_http(exc) from exc
+    return [ShareUserOut(id=row.id, username=row.username) for row in rows]
+
+
+@router.post(
+    "/projects/{project_id}/shares",
+    response_model=ShareOut,
+    responses={
+        400: {"description": "不能分享給自己、建立者或不存在的帳號"},
+        403: {"description": "沒有編輯權，或呼叫者是平台管理員"},
+        404: {"description": "查不到專案"},
+    },
+)
+def share_project(
+    project_id: int,
+    payload: ShareIn,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """新分享回 201；已經分享過回 200，且不會再寫一筆稽核。"""
+    from services import project_access
+
+    try:
+        outcome = project_access.share_project(
+            db,
+            mint_principal(current_user),
+            project_id=project_id,
+            recipient_user_id=payload.recipient_user_id,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise _access_http(exc) from exc
+    response.status_code = (
+        status.HTTP_200_OK if outcome.already_shared else status.HTTP_201_CREATED
+    )
+    return ShareOut(
+        share_id=outcome.share_id,
+        project_id=outcome.project_id,
+        recipient_user_id=outcome.recipient_user_id,
+        shared_by_user_id=outcome.shared_by_user_id,
+        already_shared=outcome.already_shared,
+    )
+
+
+@router.delete(
+    "/projects/{project_id}/shares/{recipient_user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        403: {"description": "沒有編輯權，或呼叫者是平台管理員"},
+        404: {"description": "查不到專案或沒有這筆分享"},
+    },
+)
+def revoke_share(
+    project_id: int,
+    recipient_user_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from services import project_access
+
+    try:
+        project_access.revoke_share(
+            db,
+            mint_principal(current_user),
+            project_id=project_id,
+            recipient_user_id=recipient_user_id,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise _access_http(exc) from exc
+    return None
+
+
+@router.get(
+    "/projects/{project_id}/shares",
+    response_model=List[ShareRowOut],
+)
+def list_project_shares(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from services import project_access
+
+    try:
+        rows = project_access.list_shares(
+            db, mint_principal(current_user), project_id=project_id
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise _access_http(exc) from exc
+    return [
+        ShareRowOut(
+            share_id=row.share_id,
+            recipient_user_id=row.recipient_user_id,
+            username=row.username,
+        )
+        for row in rows
+    ]
+
+
+@router.get(
+    "/projects/{project_id}/deletion-preview",
+    response_model=DeletionPreviewOut,
+)
+def project_deletion_preview(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """刪除確認要列出的系統、成員與分享。不刪任何東西。"""
+    from services import project_access
+
+    try:
+        preview = project_access.deletion_preview(
+            db, mint_principal(current_user), project_id=project_id
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise _access_http(exc) from exc
+    return DeletionPreviewOut(
+        project_id=preview.project_id,
+        name=preview.name,
+        systems=preview.systems,
+        members=[
+            MemberNameOut(user_id=member.user_id, username=member.username)
+            for member in preview.members
+        ],
+        shares=[
+            ShareRowOut(
+                share_id=share.share_id,
+                recipient_user_id=share.recipient_user_id,
+                username=share.username,
+            )
+            for share in preview.shares
+        ],
+    )
 # ---------------------------------------------------------------------------
 
 
@@ -293,8 +497,7 @@ def delete_project(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """`W6`（專案）。底下仍有系統時回 **409** 並說明剩餘數量（`BR4.4`）。"""
-    # `U23`：可見性守門早於擁有者檢查與 409——不可見者一律 404「查不到專案」。
+    """刪除專案。建立者或平台管理員可刪；系統、成員與分享一併移除，架構圖只解除掛載。"""
     try:
         principal = mint_principal(current_user)
         _facade(db).delete_project(
@@ -303,13 +506,20 @@ def delete_project(
             project_visible=membership_facade.MembershipFacade(db).project_visibility(
                 principal
             ),
-            # 合併前必修第 25 列：擁有者之外另要求 project_admin。
             project_admin=membership_facade.MembershipFacade(db).project_admin_check(
                 principal
             ),
         )
-    except Exception as exc:  # noqa: BLE001
+    except (
+        HierarchyForbidden,
+        HierarchyNotFound,
+        MembershipNotFound,
+        HierarchyConflictError,
+        HierarchyValidationError,
+    ) as exc:
         raise _translate(exc) from exc
+    except Exception:
+        return JSONResponse(status_code=500, content={"detail": "刪除沒有完成"})
     return None
 
 

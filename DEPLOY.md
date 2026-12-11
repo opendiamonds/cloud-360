@@ -16,7 +16,7 @@
 後端 FastAPI
   → LangGraph／LangChain（A1 Design、A3 Review／Lens、cost advice）
     → HTTP：OpenRouter（OPENROUTER_API_KEY）
-      → 模型（例：google/gemini-3.7-flash；A1 Design 預設 google/gemini-2.5-flash）
+      → 模型（例：google/gemini-3.8-flash；A1 Design 預設 google/gemini-3.8-flash）
 ```
 
 | 元件 | 角色 | 缺了會怎樣 |
@@ -53,7 +53,7 @@
 | `ANTHROPIC_BASE_URL` | 預設 `https://openrouter.ai/api` | 通常維持 |
 | `ANTHROPIC_AUTH_TOKEN` | 可空；啟動時由 `OPENROUTER_API_KEY` 映射 | 可留空 |
 | `ANTHROPIC_API_KEY` | **必須為空** | 避免走 Anthropic 直連 |
-| `LLM_MODEL`／`ANTHROPIC_DEFAULT_SONNET_MODEL` | OpenRouter 模型 slug | 例：`google/gemini-3.7-flash` |
+| `LLM_MODEL`／`ANTHROPIC_DEFAULT_SONNET_MODEL` | OpenRouter 模型 slug | 例：`google/gemini-3.8-flash` |
 | `LLM_MAX_OUTPUT_TOKENS` | Agent 輸出 token 上限（對應 `CLAUDE_CODE_MAX_OUTPUT_TOKENS`） | 預設 `12000`；出現 402 credits 可降到 `8192` |
 | `LLM_XML_CONTEXT_MAX_CHARS` | 送入 LLM 的架構 XML 字元上限 | 預設 `32000` |
 
@@ -771,7 +771,7 @@ echo "exit=$?"    # 必須為 0
 全部 DDL 包在**一個交易**內（PostgreSQL 的 DDL 可交易），並在 COMMIT **之前**
 逐項查證後條件，所以：
 
-> **結束碼 0 ⟺ 1 個 schema ＋ 5 張表 ＋ 9 個索引 ＋ 9 條 CHECK／UNIQUE ＋ 7 條外鍵
+> **結束碼 0 ⟺ 1 個 schema ＋ 5 張表 ＋ 9 個索引 ＋ 9 條 CHECK／UNIQUE ＋ 11 條外鍵
 > 刪除行為（逐欄核對；另驗 1 條必須不存在的外鍵）＋ 4 段表 COMMENT ＋ `memory` 的 grant ＋ 記憶專用角色 `cloud360_memory` 存在、對 `memory` 有 `USAGE`、讀不到 `public.users`
 > 全部存在。**
 >
@@ -782,6 +782,10 @@ echo "exit=$?"    # 必須為 0
 >
 > （CHECK／UNIQUE 由 8 條增為 9 條：`U19` 依 `[FD3]`=A 回補的
 > `ck_reselection_events_cause`。)
+>
+> （外鍵由 7 條增為 11 條：`project_shares` 的 `project_id`／`recipient_user_id`／
+> `shared_by_user_id`，以及 `project_audit_events.actor_user_id`。數字以
+> `EXPECTED_FK_DELETE_ACTIONS` 的筆數為準。）
 >
 > `U20` 起另加三條**欄位級**條件：`system_requirement_fields.updated_on_behalf_of`
 > 為 `character varying(64)`、該欄上沒有任何外鍵、同表 `updated_by` 指向 `users` 的
@@ -1013,6 +1017,19 @@ psql "$DATABASE_URL" -c "SELECT count(*) FROM pg_constraint con
    `U23` 與其他分支的合併先後不影響上述步驟。
 7. **回滾**：程式回滾不需要動索引（多一個索引對舊程式無影響）。只有索引本身出問題時才
    `DROP INDEX IF EXISTS ix_project_members_user_id;`，之後重跑第 2 步即可重建。
+
+#### 2.2.9a 專案分享與稽核（`project-access`）
+
+既有資料庫在後端啟動時由 `backend/database.py` 的 `_ensure_project_access_schema()` 建立下面兩張表（`CREATE TABLE IF NOT EXISTS`），不另加部署檔。
+
+| 表 | 內容 |
+|---|---|
+| `project_shares` | 把專案分享給一個已存在的帳號。唯一鍵 `(project_id, recipient_user_id)`。不改變對方的全域角色，也不存放密碼或雲端憑證。 |
+| `project_audit_events` | 建立、拒絕平台管理員的建立或編輯、新的分享、收回、刪除。`project_id` **沒有**指向 `projects` 的外鍵，刪除完成後紀錄仍留著；建立被拒絕時 `project_id` 可空。 |
+
+可見範圍看 `projects.owner_user_id` 與 `project_shares`，不看 `project_members`。刪除專案時，同一筆操作移除系統、成員與分享，架構圖只把 `user_diagrams.system_id` 清空，圖本身與原來的 `user_id` 都留下。
+
+`role_permissions` 新增全域角色 `Project_Owner`（只有 K2 可看、可編輯）。既有種子若仍讓 `Platform_Admin` 的 K2 `can_edit` 為真，啟動時的 `_apply_platform_admin_k2_no_edit()` 會在該列仍是種子標記時改成不能編輯；管理者已調整過的列不動。平台管理員仍可看全部專案，也可刪除，但不能建立、編輯、分享或收回。
 
 #### 2.2.10 U19 既有專案的成員回填（`membership-service`）
 
@@ -2430,7 +2447,7 @@ Creates: the **`vector` extension** (`CREATE EXTENSION IF NOT EXISTS vector`, th
 statement after `BEGIN;`), `users`, `user_diagrams`, `diagram_shares`, `user_diagram_chats`,
 **`architecture_reviews` (A3)**, **`wa_lenses` (editable offline Lens)**, `role_permissions`,
 plus `last_opened_diagram_id`.  
-Seeds ~**352** `role_permissions` rows. It does **not** create a fixed-password admin user.
+Seeds ~**384** `role_permissions` rows. It does **not** create a fixed-password admin user.
 
 The whole script is ONE transaction, so a server without pgvector aborts it and creates
 **no tables at all** — not just the memory tables. The db image must be
@@ -2441,6 +2458,6 @@ Chinese half above.
 
 **A3** `architecture_reviews` stores review scores/findings/suggestions. **`wa_lenses`** stores the active Custom Lens JSON editable by users with **A3.review** (default: Security_Reviewer VER; reviews resolve DB-first, then file fallback). Existing DBs: re-run `schema_rbac.sql` (`IF NOT EXISTS`) or rely on backend `_ensure_a3_schema()` on startup.
 
-**If you create empty tables without seeding `role_permissions`, the matrix is entirely empty** — no view/edit/review for any role, Sidebar stays empty, APIs return 403. Always run `schema_rbac.sql` (or confirm ~352 rows after backend empty-DB seed).
+**If you create empty tables without seeding `role_permissions`, the matrix is entirely empty** — no view/edit/review for any role, Sidebar stays empty, APIs return 403. Always run `schema_rbac.sql` (or confirm ~384 rows after backend empty-DB seed).
 
 Re-running **wipes and re-seeds** `role_permissions` (backup first if customized). Bootstrap admin creation is handled by backend startup via `CLOUD360_BOOTSTRAP_ADMIN_PASSWORD`, not by this SQL script.

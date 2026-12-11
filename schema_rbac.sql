@@ -13,7 +13,7 @@
 --      （per-project 成員與角色、改選稽核、系統層需求欄位值）
 --      ＋ U23：project_members 的 user_id 索引 ix_project_members_user_id
 --   K) U9：保留系統 actor 的 seed（users 的一列，90 天記憶清除的稽核 actor）
---   C) RBAC：role_permissions + 預設矩陣（352 列）
+--   C) RBAC：role_permissions + 預設矩陣（384 列）
 --   D) 不建立固定密碼管理員；bootstrap admin 由後端依環境變數建立
 --   X) 擴充：pgvector（`vector` 型別；U5 記憶表的 vector(1024) 欄位需要）
 --   I) U5：memory schema（memory_records／memory_audit_events）
@@ -692,6 +692,40 @@ COMMENT ON COLUMN project_members.joined_at IS
 COMMENT ON COLUMN project_members.invited_by IS
   'U18: who invited this member. Nullable because rows created by the system (automatic write on project creation, components.md:886) have no inviter.';
 
+-- 專案分享與寫入稽核。可見範圍看 owner_user_id 與 project_shares，不看 project_members。
+-- 稽核的 project_id 不設外鍵：刪除完成後紀錄仍要留著。建立被拒絕時還沒有專案，project_id 可空。
+CREATE TABLE IF NOT EXISTS project_shares (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  recipient_user_id INTEGER NOT NULL REFERENCES users (id),
+  shared_by_user_id INTEGER NOT NULL REFERENCES users (id),
+  CONSTRAINT uq_project_shares_project_recipient UNIQUE (project_id, recipient_user_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_project_shares_recipient
+  ON project_shares (recipient_user_id);
+
+CREATE TABLE IF NOT EXISTS project_audit_events (
+  id SERIAL PRIMARY KEY,
+  actor_user_id INTEGER NOT NULL REFERENCES users (id),
+  action VARCHAR(32) NOT NULL,
+  project_id INTEGER,
+  target_user_id INTEGER,
+  occurred_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT ck_project_audit_events_action CHECK (
+    action IN (
+      'project_created',
+      'admin_write_denied',
+      'share_created',
+      'share_revoked',
+      'project_deleted'
+    )
+  )
+);
+
+CREATE INDEX IF NOT EXISTS ix_project_audit_events_project_time
+  ON project_audit_events (project_id, occurred_at);
+
 CREATE TABLE IF NOT EXISTS reselection_events (
   id SERIAL PRIMARY KEY,
   -- [ND1]=A：**刻意不對 projects 設外鍵。** 見下方 COMMENT ON TABLE。
@@ -1273,7 +1307,7 @@ INSERT INTO role_permissions (role, story_id, can_view, can_edit, can_review) VA
   ('Ops_Lead', 'K2', true, false, false),
   ('Platform_Engineer', 'K2', true, false, false),
   ('Security_Reviewer', 'K2', true, false, false),
-  ('Platform_Admin', 'K2', true, true, false),
+  ('Platform_Admin', 'K2', true, false, false),
   ('Platform_Owner', 'K2', true, false, false),
   ('Project_Architect', 'K3', true, true, false),
   ('Developer', 'K3', true, false, false),
@@ -1296,14 +1330,46 @@ INSERT INTO role_permissions (role, story_id, can_view, can_edit, can_review) VA
   ('Platform_Engineer', 'K4', false, false, false),
   ('Security_Reviewer', 'K4', true, false, false),
   ('Platform_Admin', 'K4', true, true, false),
-  ('Platform_Owner', 'K4', true, false, false)
+  ('Platform_Owner', 'K4', true, false, false),
+  ('Project_Owner', 'A1', false, false, false),
+  ('Project_Owner', 'A2', false, false, false),
+  ('Project_Owner', 'A3', false, false, false),
+  ('Project_Owner', 'A4', false, false, false),
+  ('Project_Owner', 'B1', false, false, false),
+  ('Project_Owner', 'B2', false, false, false),
+  ('Project_Owner', 'B3', false, false, false),
+  ('Project_Owner', 'C1', false, false, false),
+  ('Project_Owner', 'C2', false, false, false),
+  ('Project_Owner', 'C3', false, false, false),
+  ('Project_Owner', 'D1', false, false, false),
+  ('Project_Owner', 'D2', false, false, false),
+  ('Project_Owner', 'D3', false, false, false),
+  ('Project_Owner', 'E1', false, false, false),
+  ('Project_Owner', 'E2', false, false, false),
+  ('Project_Owner', 'E3', false, false, false),
+  ('Project_Owner', 'F1', false, false, false),
+  ('Project_Owner', 'F2', false, false, false),
+  ('Project_Owner', 'F3', false, false, false),
+  ('Project_Owner', 'G1', false, false, false),
+  ('Project_Owner', 'G2', false, false, false),
+  ('Project_Owner', 'G3', false, false, false),
+  ('Project_Owner', 'H1', false, false, false),
+  ('Project_Owner', 'H2', false, false, false),
+  ('Project_Owner', 'H3', false, false, false),
+  ('Project_Owner', 'J1', false, false, false),
+  ('Project_Owner', 'J3a', false, false, false),
+  ('Project_Owner', 'J3b', false, false, false),
+  ('Project_Owner', 'K1', false, false, false),
+  ('Project_Owner', 'K2', true, true, false),
+  ('Project_Owner', 'K3', false, false, false),
+  ('Project_Owner', 'K4', false, false, false)
 ;
 
 COMMIT;
 
 -- 驗證範例：
 -- \dt
--- SELECT count(*) FROM role_permissions;           -- 352
+-- SELECT count(*) FROM role_permissions;           -- 384
 -- SELECT username, role FROM users WHERE username = 'admin';
 -- SELECT count(*) FROM user_diagrams;
 -- SELECT count(*) FROM diagram_shares;

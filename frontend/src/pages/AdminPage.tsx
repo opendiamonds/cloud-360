@@ -24,10 +24,11 @@ const AVAILABLE_ROLES = [
   'Project_Editor',
   'Developer',
   'Platform_Owner',
+  'Project_Owner',
 ];
 
 export const AdminPage: React.FC = () => {
-  const { token, user: currentUser, can } = useAuth();
+  const { token, user: currentUser, can, refreshMe } = useAuth();
   const canEdit = can('J3a', 'edit');
   const [users, setUsers] = useState<DbUser[]>([]);
   const [page, setPage] = useState(1);
@@ -151,6 +152,7 @@ export const AdminPage: React.FC = () => {
         is_overdue: (data as DbUser).is_overdue ?? false,
       };
       setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
+      if (currentUser?.id === userId) await refreshMe();
       showToast(`✔ 已更新 '${data.username}' 角色為 '${newRole}'`, 'success');
     } catch (err) {
       // **不重抓** —— 操作失敗不得把使用者從目前頁次彈回第 1 頁。

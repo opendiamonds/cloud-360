@@ -6,10 +6,8 @@ import type { ProjectOut } from '../../projects/projectsApi';
 /**
  * SystemCreateAction — 「建立系統」動作（`AC11.1.1`、`AC11.1.3`、`BR82.1`–`BR82.4`）
  *
- * **渲染條件**（`BR82.4`）：`ProjectOut.owner_user_id === 目前使用者 id` **且**
- * `can('K2','edit')`——與伺服器建立系統的擁有者檢查逐字相同，不是另行推導。
- * 本單元前端程式中 `owner_user_id` **只出現在這裡**（`PPN-16`）：它是畫面把關的依據，
- * 不得被拿去推導其他權限結論。伺服器照樣判定（含可見性守門），本條只是呈現。
+ * **渲染條件**：目前使用者具 `K2 edit`。分享不另給權限，看得到這個專案的人
+ * 是否能建立系統，跟他自己的角色權限走。伺服器仍會再判定。
  *
  * 兩處渲染（總覽計數旁、需求籤空狀態），兩處都經 `objectCreateAction` 寫入。
  * 成功後呼叫 `onCreated()`，由頁面**重讀系統清單**——「系統 N」由清單長度得出，
@@ -20,7 +18,7 @@ export const SystemCreateAction: React.FC<{
   describedById?: string;
   onCreated: () => void;
 }> = ({ project, describedById, onCreated }) => {
-  const { token, user, can } = useAuth();
+  const { token, can } = useAuth();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [pending, setPending] = useState(false);
@@ -28,7 +26,7 @@ export const SystemCreateAction: React.FC<{
   const inFlight = useRef(false);
   const baseId = useId();
 
-  const visible = user?.id !== undefined && project.owner_user_id === user.id && can('K2', 'edit');
+  const visible = can('K2', 'edit');
   if (!visible) return null;
 
   const inputId = `${baseId}-name`;

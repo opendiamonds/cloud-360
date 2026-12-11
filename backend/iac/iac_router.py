@@ -773,6 +773,21 @@ def iac_save_draft(
     return SaveDraftResponseModel(diagram_id=diagram_id, draft_id=saved.draft_id, saved_at=saved_at)
 
 
+def _saved_draft_on_shared_project(db: Session, user: User, diagram_id: int):
+    """自己沒有這張圖的草稿時，讀掛在看得到的專案上的那份。寫入仍只寫自己的。"""
+    from iac.iac_store import load_saved
+    from models import UserDiagram
+    from services.hierarchy_facade import mint_principal
+    from services.project_access import diagram_visible_via_project
+
+    diagram = db.query(UserDiagram).filter(UserDiagram.id == diagram_id).first()
+    if diagram is None or diagram.user_id == user.id:
+        return None
+    if not diagram_visible_via_project(db, mint_principal(user), diagram):
+        return None
+    return load_saved(db, diagram.user_id, diagram_id)
+
+
 @router.get("/session", response_model=SessionSnapshotModel, operation_id="iacGetSession")
 def iac_get_session(
     request: Request,
@@ -792,6 +807,8 @@ def iac_get_session(
             from iac.iac_store import load_saved
 
             saved = load_saved(db, current_user.id, parsed)
+            if saved is None:
+                saved = _saved_draft_on_shared_project(db, current_user, parsed)
             if saved is not None:
                 draft, advice, scan_advice, scan = saved
                 get_session().remember_saved(current_user.id, parsed, draft, advice, scan_advice, scan)

@@ -611,6 +611,55 @@ class ProjectMember(Base):
     )
 
 
+class ProjectShare(Base):
+    """把專案分享給一個已存在的帳號。不改變對方的全域角色。"""
+
+    __tablename__ = "project_shares"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(
+        Integer,
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    recipient_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    shared_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id",
+            "recipient_user_id",
+            name="uq_project_shares_project_recipient",
+        ),
+        Index("ix_project_shares_recipient", "recipient_user_id"),
+    )
+
+
+class ProjectAuditEvent(Base):
+    """建立、分享、收回、刪除，以及拒絕平台管理員建立或編輯。不含密碼或雲端憑證。"""
+
+    __tablename__ = "project_audit_events"
+
+    id = Column(Integer, primary_key=True)
+    actor_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    action = Column(String(32), nullable=False)
+    # 建立被拒絕時還沒有專案。刪除完成後專案已不在，故不設外鍵。
+    project_id = Column(Integer, nullable=True)
+    target_user_id = Column(Integer, nullable=True)
+    occurred_at = Column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('project_created', 'admin_write_denied', 'share_created', "
+            "'share_revoked', 'project_deleted')",
+            name="ck_project_audit_events_action",
+        ),
+        Index("ix_project_audit_events_project_time", "project_id", "occurred_at"),
+    )
+
+
 class ReselectionEvent(Base):
     """一次 per-project 角色變更的稽核事件，兼橫幅已讀狀態的載體。
 

@@ -24,14 +24,13 @@ import { SystemDiagrams, type MyDiagramsLoad } from './SystemDiagrams';
  *   未到齊 → 載入中（`BR85.2`、`BR88.3`）。全部已填時顯示 0（`BR85.4`）。
  * - 無 `K4 view` 時兩區**整個不在 DOM 內**（`BR85.5`）——顯示 0 會與「全部已填」的 0 意義相反。
  * - 架構圖計數（部署後追加，2026-11-15；**本階段新增、已核可 scope／requirements 尚未涵蓋**，原為
- *   `BR86.1`／`OPEN-PP23-1` 的固定「尚無法取得」）：＝「我的圖」中 `system_id` 屬於本專案系統者的張數。
- *   資料與「系統的架構圖」區同一份（本元件持有、傳給 `SystemDiagrams`），可見範圍因此與該區一致：
- *   `GET /api/collab/diagrams` 只對自己擁有的圖給 `system_id`，故**只數得到自己的圖**，不數也不洩漏別人
- *   掛在系統上、使用者打不開的圖。缺 `A1 view`（拿不到圖清單）仍顯示「尚無法取得」；載入中／失敗各自標示，
+ *   `BR86.1`／`OPEN-PP23-1` 的固定「尚無法取得」）：＝看得到的圖中 `system_id` 屬於本專案系統者的張數。
+ *   資料與「系統的架構圖」區同一份。專案被分享後，掛在系統上的圖會帶 `system_id`，所以一併計入。
+ *   沒掛在看得到的專案上的圖不計。缺 `A1 view`（拿不到圖清單）仍顯示「尚無法取得」；載入中／失敗各自標示，
  *   不顯示 0（0 會被讀成「沒有圖」）。
  */
 
-/** 本專案系統下「我的圖」張數（純函式；P3 突變的鎖定點）。 */
+/** 本專案系統下、看得到的架構圖張數（純函式；P3 突變的鎖定點）。 */
 function attachedCount(systems: SystemOut[], diagrams: MyDiagram[]): number {
   const ids = new Set(systems.map((s) => s.id));
   return diagrams.filter((d) => d.system_id !== null && ids.has(d.system_id)).length;
@@ -133,7 +132,7 @@ export const OverviewTab: React.FC<{
     diagramCount = (
       <>
         <strong data-testid="project-count-diagrams-value">{attachedCount(systems, diagramsLoad.diagrams)}</strong>
-        <span className="ml-1 text-xs text-gray-500">（你掛在這個專案各系統的架構圖）</span>
+        <span className="ml-1 text-xs text-gray-500">（掛在這個專案各系統的架構圖）</span>
       </>
     );
   }
