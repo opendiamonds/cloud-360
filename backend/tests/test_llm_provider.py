@@ -187,9 +187,9 @@ class AuthReadiness(unittest.TestCase):
 class ModelNames(unittest.TestCase):
     def test_defaults(self):
         with env():
-            self.assertEqual(get_model_name(), "google/gemini-3.7-flash")
-            self.assertEqual(get_design_model_name(), "google/gemini-2.5-flash")
-            self.assertEqual(get_review_model_name(), "google/gemini-3.7-flash")
+            self.assertEqual(get_model_name(), "google/gemini-3.8-flash")
+            self.assertEqual(get_design_model_name(), "google/gemini-3.8-flash")
+            self.assertEqual(get_review_model_name(), "google/gemini-3.8-flash")
 
     def test_explicit_model_wins(self):
         with env(LLM_MODEL="google/gemini-2.5-pro"):

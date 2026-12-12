@@ -64,9 +64,9 @@ _RETIRED_PROVIDERS = ("cli",)
 OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 
 # OpenRouter addresses models as "<vendor>/<model>".
-_OPENROUTER_DEFAULT_MODEL = "google/gemini-3.7-flash"
-_OPENROUTER_DEFAULT_REVIEW_MODEL = "google/gemini-3.7-flash"
-_OPENROUTER_DEFAULT_DESIGN_MODEL = "google/gemini-2.5-flash"
+_OPENROUTER_DEFAULT_MODEL = "google/gemini-3.8-flash"
+_OPENROUTER_DEFAULT_REVIEW_MODEL = "google/gemini-3.8-flash"
+_OPENROUTER_DEFAULT_DESIGN_MODEL = "google/gemini-3.8-flash"
 
 
 def get_provider() -> str:

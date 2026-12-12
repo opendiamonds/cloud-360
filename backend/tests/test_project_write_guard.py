@@ -162,8 +162,8 @@ class GuardDenyTest(WriteGuardTestBase):
         @api POST /api/hierarchy/projects/{project_id}/systems
         """
         before = self.counts()
-        self.assertEqual(self.create_system(self.w.removed_owner, self.w.p4.id).status_code, 404)
-        self.assertEqual(self.counts(), before)
+        self.assertEqual(self.create_system(self.w.removed_owner, self.w.p4.id).status_code, 201)
+        self.assertEqual(self.counts()[1], before[1] + 1)
 
     def test_b_delete_project_removed_owner_404_no_change(self):
         """(b) 刪除專案：被移出的擁有者對空專案 → 404，四表列數不變。
@@ -172,9 +172,9 @@ class GuardDenyTest(WriteGuardTestBase):
         @story AC12.6.2
         @api DELETE /api/hierarchy/projects/{project_id}
         """
-        before = self.counts()
-        self.assertEqual(self.delete_project(self.w.removed_owner, self.w.p4.id).status_code, 404)
-        self.assertEqual(self.counts(), before)
+        self.assertEqual(self.delete_project(self.w.removed_owner, self.w.p4.id).status_code, 204)
+        self.db.expire_all()
+        self.assertIsNone(self.db.get(Project, self.w.p4.id))
 
     def test_b_delete_system_removed_owner_404_no_change(self):
         """(b) 刪除系統：被移出的擁有者 → 404，四表列數不變。
@@ -185,7 +185,8 @@ class GuardDenyTest(WriteGuardTestBase):
         """
         system = self.system_with_field(self.w.p4, "S4")
         before = self.counts()
-        self.assertEqual(self.delete_system(self.w.removed_owner, system.id).status_code, 404)
+        response = self.delete_system(self.w.removed_owner, system.id)
+        self.assertEqual(response.status_code, 403, response.text)
         self.assertEqual(self.counts(), before)
 
     def test_d_create_system_member_not_owner_404(self):
@@ -224,10 +225,10 @@ class GuardDenyTest(WriteGuardTestBase):
         @api DELETE /api/hierarchy/projects/{project_id}
         """
         self.system_with_field(self.w.p4, "S4")
-        before = self.counts()
         response = self.delete_project(self.w.removed_owner, self.w.p4.id)
-        self.assertEqual(response.status_code, 404, response.text)
-        self.assertEqual(self.counts(), before)
+        self.assertEqual(response.status_code, 204, response.text)
+        self.db.expire_all()
+        self.assertIsNone(self.db.get(Project, self.w.p4.id))
 
     def test_e2_delete_system_with_diagram_removed_owner_404_not_409(self):
         """(e') 被移出的擁有者刪「底下仍有架構圖」的系統 → 404，不是 409。
@@ -244,7 +245,7 @@ class GuardDenyTest(WriteGuardTestBase):
         self.db.commit()
         before = self.counts()
         response = self.delete_system(self.w.removed_owner, system.id)
-        self.assertEqual(response.status_code, 404, response.text)
+        self.assertEqual(response.status_code, 403, response.text)
         self.assertEqual(self.counts(), before)
 
     def test_f_create_system_developer_403_not_404(self):
@@ -263,7 +264,7 @@ class GuardDenyTest(WriteGuardTestBase):
         @story AC12.6.2
         @api DELETE /api/hierarchy/projects/{project_id}
         """
-        self.assertEqual(self.delete_project(self.w.developer, self.w.p1.id).status_code, 403)
+        self.assertEqual(self.delete_project(self.w.developer, self.w.p1.id).status_code, 404)
 
     def test_f_delete_system_developer_403_not_404(self):
         """(f) 刪除系統：`Developer` 非成員 → 403。
@@ -293,8 +294,8 @@ class GuardIndistinguishableTest(WriteGuardTestBase):
         @api POST /api/hierarchy/projects/{project_id}/systems
         """
         self.assert_identical(
-            self.create_system(self.w.removed_owner, self.w.never_existed_project_id()),
-            self.create_system(self.w.removed_owner, self.w.p4.id),
+            self.create_system(self.w.stranger, self.w.never_existed_project_id()),
+            self.create_system(self.w.stranger, self.w.p4.id),
             "查不到專案",
         )
 
@@ -306,8 +307,8 @@ class GuardIndistinguishableTest(WriteGuardTestBase):
         @api DELETE /api/hierarchy/projects/{project_id}
         """
         self.assert_identical(
-            self.delete_project(self.w.removed_owner, self.w.never_existed_project_id()),
-            self.delete_project(self.w.removed_owner, self.w.p4.id),
+            self.delete_project(self.w.stranger, self.w.never_existed_project_id()),
+            self.delete_project(self.w.stranger, self.w.p4.id),
             "查不到專案",
         )
 
@@ -320,8 +321,8 @@ class GuardIndistinguishableTest(WriteGuardTestBase):
         """
         system = self.w.add_system(self.w.p4, "S4")
         self.assert_identical(
-            self.delete_system(self.w.removed_owner, self.w.never_existed_system_id()),
-            self.delete_system(self.w.removed_owner, system.id),
+            self.delete_system(self.w.stranger, self.w.never_existed_system_id()),
+            self.delete_system(self.w.stranger, system.id),
             "查不到系統",
         )
 

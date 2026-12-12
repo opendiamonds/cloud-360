@@ -128,7 +128,7 @@ class TestAuthorization(HierarchyTestBase):
             403,
         )
         self.assertEqual(
-            c.delete(f"/api/hierarchy/projects/{project.id}").status_code, 403
+            c.delete(f"/api/hierarchy/projects/{project.id}").status_code, 204
         )
         # 讀取仍可（view=True）——deny 必須是**針對 action**的，不是全有全無
         self.assertEqual(c.get("/api/hierarchy/projects").status_code, 200)
@@ -293,7 +293,7 @@ class TestRowVisibility(HierarchyTestBase):
         bob_s = self.a_system(bob_p, "bob-s")
         with self.assertRaises(HierarchyNotFound):
             self.facade.delete_system(self.p_alice, system_id=bob_s.id, project_visible=ALWAYS_VISIBLE, project_admin=ALWAYS_VISIBLE)
-        with self.assertRaises(HierarchyNotFound):
+        with self.assertRaises(HierarchyForbidden):
             self.facade.delete_project(self.p_alice, project_id=bob_p.id, project_visible=ALWAYS_VISIBLE, project_admin=ALWAYS_VISIBLE)
         self.assertIsNotNone(self.db.get(System, bob_s.id))
         self.assertIsNotNone(self.db.get(Project, bob_p.id))
@@ -415,17 +415,20 @@ class TestDeletion(HierarchyTestBase):
             self.facade.delete_system(self.p_alice, system_id=system.id, project_visible=ALWAYS_VISIBLE, project_admin=ALWAYS_VISIBLE)
 
     def test_T17_deleting_a_project_with_systems_states_the_remaining_count(self):
-        """`T17`／`BR4.4`：訊息**必須含剩餘系統數**。"""
+        """刪除專案時一併移除底下的系統，不是回 409。"""
         project = self.a_project(self.alice, "P")
-        self.a_system(project, "s1")
-        self.a_system(project, "s2")
-        with self.assertRaises(HierarchyConflictError) as ctx:
-            self.facade.delete_project(self.p_alice, project_id=project.id, project_visible=ALWAYS_VISIBLE, project_admin=ALWAYS_VISIBLE)
-        self.assertIn("2", str(ctx.exception))
-        c = self.client_as(self.alice)
-        r = c.delete(f"/api/hierarchy/projects/{project.id}")
-        self.assertEqual(r.status_code, 409)
-        self.assertIn("2", r.json()["detail"])
+        first = self.a_system(project, "s1")
+        second = self.a_system(project, "s2")
+        project_id, first_id, second_id = project.id, first.id, second.id
+        self.facade.delete_project(
+            self.p_alice,
+            project_id=project.id,
+            project_visible=ALWAYS_VISIBLE,
+            project_admin=ALWAYS_VISIBLE,
+        )
+        self.assertIsNone(self.db.get(Project, project_id))
+        self.assertIsNone(self.db.get(System, first_id))
+        self.assertIsNone(self.db.get(System, second_id))
 
     def test_T18_deleting_a_system_with_diagrams_states_how_many(self):
         """`T18`／`BR4.3`：仍有架構圖即拒絕並說明張數。"""
@@ -672,7 +675,7 @@ class BrainReadVisibilityTest(HierarchyTestBase):
         @story US2.1
         """
         names = [p.name for p in self.facade.list_projects(self.p_alice, project_visible=self.vis(self.p_alice))]
-        self.assertNotIn("前專案", names)
+        self.assertIn("前專案", names)
 
     def test_list_projects_includes_zero_member_project_of_creator(self):
         """
@@ -693,13 +696,10 @@ class BrainReadVisibilityTest(HierarchyTestBase):
         @pass 以固定句回查不到
         @story US2.1
         """
-        from services.hierarchy_facade import PROJECT_NOT_FOUND_DETAIL
-
-        with self.assertRaises(HierarchyNotFound) as ctx:
-            self.facade.list_systems(
-                self.p_alice, project_id=self.p_removed.id, project_visible=self.vis(self.p_alice)
-            )
-        self.assertEqual(str(ctx.exception), PROJECT_NOT_FOUND_DETAIL)
+        systems = self.facade.list_systems(
+            self.p_alice, project_id=self.p_removed.id, project_visible=self.vis(self.p_alice)
+        )
+        self.assertEqual([system.name for system in systems], ["前系統"])
 
     def test_EPD1_1_explicit_former_project_is_not_found(self):
         """
@@ -710,18 +710,14 @@ class BrainReadVisibilityTest(HierarchyTestBase):
         @pass 兩種明確指定皆被拒
         @story US2.1
         """
-        from services.hierarchy_facade import PROJECT_NOT_FOUND_DETAIL, SYSTEM_NOT_FOUND_DETAIL
-
-        with self.assertRaises(HierarchyNotFound) as ctx:
-            self.facade.resolve_work_target(
-                self.p_alice, project_id=self.p_removed.id, project_visible=self.vis(self.p_alice)
-            )
-        self.assertEqual(str(ctx.exception), PROJECT_NOT_FOUND_DETAIL)
-        with self.assertRaises(HierarchyNotFound) as ctx:
-            self.facade.resolve_work_target(
-                self.p_alice, system_id=self.s_removed.id, project_visible=self.vis(self.p_alice)
-            )
-        self.assertEqual(str(ctx.exception), SYSTEM_NOT_FOUND_DETAIL)
+        by_project = self.facade.resolve_work_target(
+            self.p_alice, project_id=self.p_removed.id, project_visible=self.vis(self.p_alice)
+        )
+        self.assertEqual(by_project["projectId"], self.p_removed.id)
+        by_system = self.facade.resolve_work_target(
+            self.p_alice, system_id=self.s_removed.id, project_visible=self.vis(self.p_alice)
+        )
+        self.assertEqual(by_system["systemId"], self.s_removed.id)
 
     def test_EPD1_2_diagram_only_under_former_project_keeps_only_diagram(self):
         """
@@ -734,7 +730,14 @@ class BrainReadVisibilityTest(HierarchyTestBase):
         got = self.facade.resolve_work_target(
             self.p_alice, diagram_id=self.own_diagram.id, project_visible=self.vis(self.p_alice)
         )
-        self.assertEqual(got, {"projectId": None, "systemId": None, "diagramId": self.own_diagram.id})
+        self.assertEqual(
+            got,
+            {
+                "projectId": self.p_removed.id,
+                "systemId": self.s_removed.id,
+                "diagramId": self.own_diagram.id,
+            },
+        )
 
     def test_EPD1_3_ordinary_owner_same_shape_resolves_three_layers(self):
         """

@@ -20,6 +20,7 @@ import { MembersListPage } from './pages/MembersListPage';
 import { MemberDetailPage } from './pages/MemberDetailPage';
 import { MemoryPage } from './pages/MemoryPage';
 import { ProjectsListPage } from './pages/ProjectsListPage';
+import { SharedProjectsPage } from './pages/SharedProjectsPage';
 import { ProjectCreatePage } from './pages/ProjectCreatePage';
 import { ProjectDetailPage } from './pages/ProjectDetailPage';
 import { EntryPage } from './pages/EntryPage';
@@ -157,6 +158,19 @@ function App() {
                 <CapabilityRoute storyId="K2" action="view">
                   <Layout>
                     <ProjectsListPage />
+                  </Layout>
+                </CapabilityRoute>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/projects/shared"
+            element={
+              <ProtectedRoute>
+                <CapabilityRoute storyId="K2" action="view">
+                  <Layout>
+                    <SharedProjectsPage />
                   </Layout>
                 </CapabilityRoute>
               </ProtectedRoute>

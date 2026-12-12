@@ -64,7 +64,7 @@ class MetaSchemaExpectationsTest(unittest.TestCase):
         @purpose 外鍵後條件涵蓋 J) 區塊的全部外鍵，以欄位為鍵、含 ON DELETE 行為
         @given schema_rbac.sql 的 J) 區塊（以 run_meta_schema_migration.extract_blocks 解析）
         @step 從每張表的欄位定義抽出 (表, 欄, 被參照表, CASCADE/NO ACTION)
-        @pass 集合與 EXPECTED_FK_DELETE_ACTIONS 完全相等（7 條）
+        @pass 集合與 EXPECTED_FK_DELETE_ACTIONS 完全相等（11 條）
         @story US11.1
         """
         declared = set()
@@ -75,7 +75,7 @@ class MetaSchemaExpectationsTest(unittest.TestCase):
                     declared.add(
                         ("public", table, m.group(1), m.group(2), "c" if m.group(3) else "a")
                     )
-        self.assertEqual(len(declared), 7, declared)
+        self.assertEqual(len(declared), 11, declared)
         self.assertEqual(set(meta.EXPECTED_FK_DELETE_ACTIONS), declared)
 
     def test_p17_pins_system_requirement_fields_to_its_column_count(self):

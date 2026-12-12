@@ -196,7 +196,7 @@ EXPECTED_CONSTRAINTS = (
 
 # (schema, table, 欄位, 被參照的表, 期望的 confdeltype)：'c' = CASCADE、'a' = NO ACTION
 #
-# **`J)` 區塊的 7 條外鍵全部列出，且以欄位為鍵**（合併前必修第 30 列 (b)，
+# **`J)` 區塊的 11 條外鍵全部列出，且以欄位為鍵**（合併前必修第 30 列 (b)，
 # OPEN-CG18-13）：原本只核 3 條，`invited_by`／`promoted_user_id`／
 # `previous_owner_user_id`／`updated_by` 的 `ON DELETE` 從未被核對；而以（表、被參照表）
 # 為鍵時 `(project_members, users)` 同時命中 `user_id` 與 `invited_by` 兩條，分不出
@@ -210,6 +210,10 @@ EXPECTED_FK_DELETE_ACTIONS = (
     ("public", "reselection_events", "previous_owner_user_id", "users", "a"),
     ("public", "system_requirement_fields", "system_id", "systems", "c"),
     ("public", "system_requirement_fields", "updated_by", "users", "a"),
+    ("public", "project_shares", "project_id", "projects", "c"),
+    ("public", "project_shares", "recipient_user_id", "users", "a"),
+    ("public", "project_shares", "shared_by_user_id", "users", "a"),
+    ("public", "project_audit_events", "actor_user_id", "users", "a"),
 )
 
 # 必須**沒有**外鍵的那一對（[ND1]=A：改選稽核在專案被刪後獨立存活）。

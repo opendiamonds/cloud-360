@@ -32,7 +32,7 @@ SECRET_KEY = _resolve_secret_key()
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 8  # 預設 8 小時
 
-security_bearer = HTTPBearer()
+security_bearer = HTTPBearer(auto_error=False)
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     plain_bytes = plain_password.encode('utf-8')
@@ -85,9 +85,15 @@ def get_user_from_token(token: str, db: Session, *, record: bool = True) -> User
 
 
 def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security_bearer),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_bearer),
     db: Session = Depends(get_db)
 ) -> User:
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="未登入",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return get_user_from_token(credentials.credentials, db)
 
 class RoleChecker:

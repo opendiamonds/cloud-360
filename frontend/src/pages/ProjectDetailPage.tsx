@@ -10,7 +10,7 @@ import { createFanoutQueue, FanoutCancelled } from '../projects/fanoutQueue';
 import {
   ApiError,
   listDiagramChanges,
-  listProjects,
+  listUsableProjects,
   listSystems,
   type DiagramChangeOut,
   type ProjectOut,
@@ -66,20 +66,22 @@ const ProjectNotFound: React.FC = () => (
       這個專案可能不存在，或你不是它的成員。若你需要存取，請聯絡該專案的管理者。
     </p>
     <Link to="/projects" className="mt-3 inline-block text-sm font-bold text-brand-700 hover:underline">
-      回到專案清單
+      回到我的專案
     </Link>
   </div>
 );
 
-const ProjectDetailHeader: React.FC<{ project: ProjectOut; canSeeMembers: boolean }> = ({
-  project,
-  canSeeMembers,
-}) => (
+const ProjectDetailHeader: React.FC<{
+  project: ProjectOut;
+  canSeeMembers: boolean;
+  backTo: string;
+  backLabel: string;
+}> = ({ project, canSeeMembers, backTo, backLabel }) => (
   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
     <div className="min-w-0">
       <nav aria-label="麵包屑" className="text-sm text-gray-500">
-        <Link to="/projects" className="hover:underline">
-          專案
+        <Link to={backTo} className="hover:underline">
+          {backLabel}
         </Link>
         <span aria-hidden="true"> / </span>
       </nav>
@@ -153,7 +155,7 @@ export const ProjectDetailPage: React.FC = () => {
       setLastGoodFields((prev) => new Map(prev).set(systemId, view));
     };
 
-    listProjects(token)
+    listUsableProjects(token)
       .then((list) => {
         if (cancelled) return null;
         const found = list.find((p) => p.id === projectId);
@@ -311,7 +313,12 @@ export const ProjectDetailPage: React.FC = () => {
       )}
       {!invalidId && status === 'ready' && project && token && (
         <>
-          <ProjectDetailHeader project={project} canSeeMembers={can('K3', 'view')} />
+          <ProjectDetailHeader
+            project={project}
+            canSeeMembers={can('K3', 'view')}
+            backTo={user?.id !== undefined && user.id === project.owner_user_id ? '/projects' : '/projects/shared'}
+            backLabel={user?.id !== undefined && user.id === project.owner_user_id ? '我的專案' : '共享專案'}
+          />
           {brainEnabled && (
             <div data-testid="project-brain" className="mb-4 overflow-hidden rounded-xl border border-gray-200">
               <ContextBar sharingToggle={false} />

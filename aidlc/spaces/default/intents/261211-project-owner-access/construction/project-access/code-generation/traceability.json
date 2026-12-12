@@ -1,0 +1,614 @@
+{
+  "stage": "code-generation",
+  "unit": "project-access",
+  "upstream_ids": [
+    "AC1.1.1",
+    "AC1.1.2",
+    "AC1.1.3",
+    "AC1.2.1",
+    "AC1.2.2",
+    "AC1.2.3",
+    "AC1.3.1",
+    "AC1.3.2",
+    "AC1.3.3",
+    "AC1.3.4",
+    "AC1.4.1",
+    "AC1.4.2",
+    "AC1.4.3",
+    "AC1.4.4",
+    "AC1.4.5",
+    "AC1.4.6",
+    "AC1.5.1",
+    "AC1.5.2",
+    "AC2.1.1",
+    "AC2.1.2",
+    "AC2.1.3",
+    "AC2.1.4",
+    "AC2.2.1",
+    "AC2.2.2",
+    "AC2.2.3",
+    "AC2.3.1",
+    "AC2.3.2",
+    "AC2.3.3",
+    "AC2.4.1",
+    "AC2.4.2",
+    "AC2.4.3",
+    "AC2.5.1",
+    "AC3.1.1",
+    "AC3.1.2",
+    "AC3.1.3",
+    "AC3.1.4",
+    "AC3.2.1",
+    "AC3.2.2",
+    "AC3.2.3",
+    "AC3.2.4",
+    "AC3.3.1",
+    "AC3.3.2",
+    "AC3.3.3",
+    "AC4.1.1",
+    "AC4.1.2",
+    "AC4.2.1",
+    "AC4.2.2",
+    "NFR1.1",
+    "NFR1.2",
+    "NFR1.3",
+    "NFR2.1",
+    "NFR2.2",
+    "NFR3.1",
+    "NFR3.2",
+    "NFR4.1",
+    "NFR4.2",
+    "NFR4.3",
+    "NFR4.4",
+    "NFR4.5",
+    "NFR5.1",
+    "NFR5.2",
+    "NFR5.3",
+    "NFR6.1",
+    "NFR6.2",
+    "NFR7.1",
+    "NFR7.2",
+    "NFR7.3",
+    "NFR7.4",
+    "NFR7.5",
+    "NFR7.6",
+    "NFR7.7",
+    "NFR7.8",
+    "NFR7.9",
+    "NFR7.10",
+    "NFR7.11",
+    "BR1.1",
+    "BR1.2",
+    "BR1.3",
+    "BR1.4",
+    "BR1.5",
+    "BR1.6",
+    "BR1.7",
+    "BR1.8",
+    "BR1.9",
+    "BR1.10",
+    "BR2.1",
+    "BR2.2",
+    "BR2.3",
+    "BR2.4",
+    "BR2.5",
+    "BR2.6",
+    "BR2.8",
+    "BR2.7",
+    "BR3.1",
+    "BR3.2",
+    "BR3.3",
+    "BR3.4",
+    "BR3.5",
+    "BR4.1",
+    "BR4.2",
+    "BR5.1"
+  ],
+  "coverage": [
+    {
+      "id": "AC1.1.1",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "AC1.1.2",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "AC1.1.3",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "AC1.2.1",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC1.2.2",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC1.2.3",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC1.3.1",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC1.3.2",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC1.3.3",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC1.3.4",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC1.4.1",
+      "status": "OK",
+      "target": "frontend/src/pages/SharedProjectsPage.tsx"
+    },
+    {
+      "id": "AC1.4.2",
+      "status": "OK",
+      "target": "frontend/src/pages/SharedProjectsPage.tsx"
+    },
+    {
+      "id": "AC1.4.3",
+      "status": "OK",
+      "target": "frontend/src/pages/SharedProjectsPage.tsx"
+    },
+    {
+      "id": "AC1.4.4",
+      "status": "OK",
+      "target": "frontend/src/pages/SharedProjectsPage.tsx"
+    },
+    {
+      "id": "AC1.4.5",
+      "status": "OK",
+      "target": "frontend/src/pages/SharedProjectsPage.tsx"
+    },
+    {
+      "id": "AC1.4.6",
+      "status": "OK",
+      "target": "frontend/src/pages/SharedProjectsPage.tsx"
+    },
+    {
+      "id": "AC1.5.1",
+      "status": "OK",
+      "target": "backend/services/hierarchy_router.py"
+    },
+    {
+      "id": "AC1.5.2",
+      "status": "OK",
+      "target": "backend/services/hierarchy_router.py"
+    },
+    {
+      "id": "AC2.1.1",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC2.1.2",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC2.1.3",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC2.1.4",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC2.2.1",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC2.2.2",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC2.2.3",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC2.3.1",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC2.3.2",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC2.3.3",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "AC2.4.1",
+      "status": "OK",
+      "target": "frontend/src/projects/ProjectShareControls.tsx"
+    },
+    {
+      "id": "AC2.4.2",
+      "status": "OK",
+      "target": "frontend/src/projects/ProjectShareControls.tsx"
+    },
+    {
+      "id": "AC2.4.3",
+      "status": "OK",
+      "target": "frontend/src/projects/ProjectShareControls.tsx"
+    },
+    {
+      "id": "AC2.5.1",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "AC3.1.1",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "AC3.1.2",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "AC3.1.3",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "AC3.1.4",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "AC3.2.1",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "AC3.2.2",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "AC3.2.3",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "AC3.2.4",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "AC3.3.1",
+      "status": "OK",
+      "target": "frontend/src/projects/ProjectShareControls.tsx"
+    },
+    {
+      "id": "AC3.3.2",
+      "status": "OK",
+      "target": "frontend/src/projects/ProjectShareControls.tsx"
+    },
+    {
+      "id": "AC3.3.3",
+      "status": "OK",
+      "target": "frontend/src/projects/ProjectShareControls.tsx"
+    },
+    {
+      "id": "AC4.1.1",
+      "status": "OK",
+      "target": "frontend/src/brain/BrainFeatureButtons.tsx"
+    },
+    {
+      "id": "AC4.1.2",
+      "status": "OK",
+      "target": "frontend/src/brain/BrainFeatureButtons.tsx"
+    },
+    {
+      "id": "AC4.2.1",
+      "status": "OK",
+      "target": "frontend/src/brain/BrainFeatureButtons.tsx"
+    },
+    {
+      "id": "AC4.2.2",
+      "status": "OK",
+      "target": "frontend/src/brain/BrainFeatureButtons.tsx"
+    },
+    {
+      "id": "NFR1.1",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR1.2",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR1.3",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR2.1",
+      "status": "OK",
+      "target": "schema_rbac.sql"
+    },
+    {
+      "id": "NFR2.2",
+      "status": "OK",
+      "target": "schema_rbac.sql"
+    },
+    {
+      "id": "NFR3.1",
+      "status": "OK",
+      "target": "backend/services/hierarchy_router.py"
+    },
+    {
+      "id": "NFR3.2",
+      "status": "OK",
+      "target": "backend/services/hierarchy_router.py"
+    },
+    {
+      "id": "NFR4.1",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR4.2",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR4.3",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR4.4",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR4.5",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR5.1",
+      "status": "OK",
+      "target": "frontend/src/pages/SharedProjectsPage.tsx"
+    },
+    {
+      "id": "NFR5.2",
+      "status": "OK",
+      "target": "frontend/src/pages/SharedProjectsPage.tsx"
+    },
+    {
+      "id": "NFR5.3",
+      "status": "OK",
+      "target": "frontend/src/pages/SharedProjectsPage.tsx"
+    },
+    {
+      "id": "NFR6.1",
+      "status": "OK",
+      "target": "backend/tests/test_project_access_roles.py"
+    },
+    {
+      "id": "NFR6.2",
+      "status": "OK",
+      "target": "backend/tests/test_project_access_roles.py"
+    },
+    {
+      "id": "NFR7.1",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR7.2",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR7.3",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR7.4",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR7.5",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR7.6",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR7.7",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR7.8",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR7.9",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR7.10",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "NFR7.11",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR1.1",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "BR1.2",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR1.3",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR1.4",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR1.5",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR1.6",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR1.7",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR1.8",
+      "status": "OK",
+      "target": "frontend/src/pages/SharedProjectsPage.tsx"
+    },
+    {
+      "id": "BR1.9",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR1.10",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "BR2.1",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR2.2",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR2.3",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR2.4",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR2.5",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR2.6",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR2.8",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR2.7",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR3.1",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "BR3.2",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "BR3.3",
+      "status": "OK",
+      "target": "backend/services/hierarchy_service.py"
+    },
+    {
+      "id": "BR3.4",
+      "status": "OK",
+      "target": "frontend/src/projects/ProjectShareControls.tsx"
+    },
+    {
+      "id": "BR3.5",
+      "status": "OK",
+      "target": "backend/services/project_access.py"
+    },
+    {
+      "id": "BR4.1",
+      "status": "OK",
+      "target": "frontend/src/brain/BrainFeatureButtons.tsx"
+    },
+    {
+      "id": "BR4.2",
+      "status": "OK",
+      "target": "frontend/src/brain/BrainFeatureButtons.tsx"
+    },
+    {
+      "id": "BR5.1",
+      "status": "OK",
+      "target": "frontend/src/projects/ProjectShareControls.tsx"
+    }
+  ]
+}

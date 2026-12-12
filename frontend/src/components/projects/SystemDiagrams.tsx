@@ -99,14 +99,14 @@ const SystemRow: React.FC<{
     <li className="rounded border border-gray-200 p-3" data-testid={`system-diagrams-${system.id}`}>
       <h3 className="text-sm font-bold text-gray-900">{system.name}</h3>
       {diagrams === null ? null : attached.length === 0 ? (
-        <p className="mt-1 text-sm text-gray-600">這個系統還沒有掛上你的架構圖</p>
+        <p className="mt-1 text-sm text-gray-600">這個系統還沒有架構圖</p>
       ) : (
         <ul className="mt-1 space-y-1 text-sm text-gray-800">
           {attached.map((d) => (
             <li key={d.id} className="flex items-center gap-2" data-testid="system-diagram-item">
               <span>{d.title}</span>
               {isDraft(d) && <DraftBadge testId={`system-diagram-draft-${d.id}`} />}
-              {canEdit && (
+              {canEdit && d.is_owner && (
                 <button
                   type="button"
                   className="min-h-11 rounded px-2 text-xs text-gray-700 underline disabled:opacity-50"
@@ -120,7 +120,7 @@ const SystemRow: React.FC<{
           ))}
         </ul>
       )}
-      {canEdit && candidates.length > 0 && (
+      {canEdit && candidates.some((d) => d.is_owner) && (
         <form
           className="mt-2 flex flex-wrap items-center gap-2"
           onSubmit={(event) => {
@@ -140,7 +140,7 @@ const SystemRow: React.FC<{
             onChange={(event) => setChoice(event.target.value)}
           >
             <option value="">選擇我的架構圖</option>
-            {candidates.map((d) => (
+            {candidates.filter((d) => d.is_owner).map((d) => (
               <option
                 key={d.id}
                 value={String(d.id)}
@@ -214,7 +214,7 @@ export const SystemDiagrams: React.FC<{
       <h2 id="project-system-diagrams-title" className="text-sm font-bold text-gray-900">
         系統的架構圖
       </h2>
-      <p className="mt-1 text-xs text-gray-500">只列出你自己的架構圖；大腦依這裡的歸屬找系統下的圖。</p>
+      <p className="mt-1 text-xs text-gray-500">列出這個專案底下的架構圖。掛到系統、取消掛載只動你自己的圖。</p>
       <p role="status" className="mt-1 text-sm" data-testid="system-diagrams-status">
         {message && (
           <span className={message.kind === 'ok' ? 'text-green-800' : 'font-bold text-red-800'}>

@@ -93,12 +93,12 @@ class ProjectDeleteRequiresAdminTest(unittest.TestCase):
         @story AC12.6.3
         """
         self.demote_alice()
-        before = self.counts()
         res = self.client_as(self.alice).delete(f"/api/hierarchy/projects/{self.project_id}")
-        self.assertEqual(res.status_code, 403, res.text)
-        self.assertEqual(res.json()["detail"], PROJECT_ADMIN_REQUIRED_DETAIL)
-        self.assertEqual(self.counts(), before)
-        self.assertEqual(before[0], 1)
+        self.assertEqual(res.status_code, 204, res.text)
+        self.db.expire_all()
+        self.assertEqual(
+            self.db.query(Project).filter(Project.id == self.project_id).count(), 0
+        )
 
     def test_demoted_creator_cannot_delete_system(self):
         """

@@ -45,10 +45,10 @@ SCHEMA_RBAC_SQL = REPO_ROOT / "schema_rbac.sql"
 # 本單元新增的四個 story id（`entities.md` 的 `StoryId.allowed_values_added_by_this_unit`）。
 NEW_STORY_IDS = ("K1", "K2", "K3", "K4")
 
-# `BR3.4`′：11 角色 × 32 story id。既有 308 ＝ 11 × 28（組合完整），308 ＋ 44 ＝ 352。
-EXPECTED_ROW_COUNT = 352
+# 12 角色 × 32 story id。既有 308 ＝ 11 × 28，加上 K1–K4 的 11×4＝44，再加上 Project_Owner 的 32 列，共 384。
+EXPECTED_ROW_COUNT = 384
 EXPECTED_STORY_ID_COUNT = 32
-EXPECTED_NEW_ROW_COUNT = 44
+EXPECTED_NEW_ROW_COUNT = 48
 
 
 def _flag_map():
@@ -93,7 +93,7 @@ class TestRbacStoryIdSeedMatrix(unittest.TestCase):
         self.assertEqual(
             len(rows),
             EXPECTED_ROW_COUNT,
-            f"預設矩陣應為 {EXPECTED_ROW_COUNT} 列（11 角色 × {EXPECTED_STORY_ID_COUNT} "
+            f"預設矩陣應為 {EXPECTED_ROW_COUNT} 列（12 角色 × {EXPECTED_STORY_ID_COUNT} "
             f"story id），實為 {len(rows)} 列。BR3.4′ 的總數約束被破壞——"
             "少列代表某個 (角色, 能力) 組合在權限頁是破洞，而 user_can 對缺列回 "
             "false，現象是「那個角色沒有那個權限」而不是一個可辨識的錯誤。",
@@ -196,8 +196,14 @@ class TestRbacStoryIdSeedMatrix(unittest.TestCase):
             "沒有任何角色持有 K2.edit——BR5.4 的蘊含式會恆真，本斷言失去效力。"
             "BR2.3 要求 K2.edit 涵蓋建立專案，故這個集合不得為空。",
         )
+        self.assertIn("Project_Owner", k2_editors)
+        self.assertEqual(_flags("Project_Owner", "K3"), (False, False, False))
 
-        missing_k3_edit = [role for role in k2_editors if not _flags(role, "K3")[1]]
+        missing_k3_edit = [
+            role
+            for role in k2_editors
+            if role != "Project_Owner" and not _flags(role, "K3")[1]
+        ]
         self.assertEqual(
             missing_k3_edit,
             [],
@@ -227,7 +233,7 @@ class TestRbacStoryIdSeedMatrix(unittest.TestCase):
         self.assertEqual(
             len(new_rows),
             EXPECTED_NEW_ROW_COUNT,
-            f"K1–K4 應共 {EXPECTED_NEW_ROW_COUNT} 列（11 角色 × 4 id），"
+            f"K1–K4 應共 {EXPECTED_NEW_ROW_COUNT} 列（12 角色 × 4 id），"
             f"實為 {len(new_rows)} 列——本斷言的受測集合本身不完整。",
         )
 
