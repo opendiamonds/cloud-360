@@ -50,6 +50,52 @@ jobs:
        github.event.pull_request.head.repo.full_name == github.repository)
 
     steps:
+      # Runs BEFORE actions/checkout, because checkout is what fails. While the
+      # workspace was sparse (#750 / #756) schema_rbac.sql and
+      # deploy/cloudflared/config.yml were missing, and a docker compose bind
+      # mount of a missing source makes dockerd create it as a root-owned
+      # DIRECTORY. From 2026-12-11 every checkout died on that leftover
+      # ("unable to unlink 'schema_rbac.sql': 是個目錄", "cannot create
+      # directory at 'deploy/initdb': 拒絕不符權限的操作") before the sparse
+      # repair below could run. The runner user cannot remove root's files, but
+      # it can run docker (it runs compose), so a throwaway root container hands
+      # ownership back. Only a tracked file that exists as a non-runner-owned
+      # directory is deleted; everything else is only chown'd.
+      - name: Reclaim workspace paths that Docker created as root
+        run: |
+          set -euo pipefail
+          ws="${GITHUB_WORKSPACE}"
+          [ -d "${ws}" ] || exit 0
+          uid="$(id -u)"
+          gid="$(id -g)"
+          foreign="$(find "${ws}" -mindepth 1 ! -user "${uid}" -print 2>/dev/null | head -n 20 || true)"
+          [ -n "${foreign}" ] || exit 0
+          echo "::warning::workspace has paths not owned by the runner user; reclaiming them (first 20 below)"
+          printf '%s\n' "${foreign}"
+          bogus="${RUNNER_TEMP}/tracked-files-made-directories"
+          : > "${bogus}"
+          if git -C "${ws}" rev-parse --git-dir >/dev/null 2>&1; then
+            git -C "${ws}" ls-files | while IFS= read -r f; do
+              if [ -d "${ws}/${f}" ] && [ -n "$(find "${ws}/${f}" -maxdepth 0 ! -user "${uid}")" ]; then
+                printf '%s\n' "${f}" >> "${bogus}"
+              fi
+            done
+          fi
+          if [ -s "${bogus}" ]; then
+            echo "removing tracked files that exist as root-owned directories:"
+            cat "${bogus}"
+          fi
+          docker run --rm -e UID_GID="${uid}:${gid}" \
+            -v "${ws}:/w" -v "${bogus}:/bogus:ro" alpine:3.20 sh -euc '
+              while IFS= read -r f; do rm -rf "/w/${f}"; done < /bogus
+              chown -R "${UID_GID}" /w
+            '
+          left="$(find "${ws}" -mindepth 1 ! -user "$(id -u)" -print -quit 2>/dev/null || true)"
+          if [ -n "${left}" ]; then
+            echo "::error::still not owned by the runner user after reclaim: ${left}" >&2
+            exit 1
+          fi
+
       # Check out the merge result on ut, not the PR head, so we deploy what
       # actually landed on the branch. Full history so rollback can revert.
       - uses: actions/checkout@v4
@@ -761,6 +807,52 @@ jobs:
       restored: ${{ steps.restore.outputs.restored }}
       revert_pr: ${{ steps.revert.outputs.revert_pr }}
     steps:
+      # Runs BEFORE actions/checkout, because checkout is what fails. While the
+      # workspace was sparse (#750 / #756) schema_rbac.sql and
+      # deploy/cloudflared/config.yml were missing, and a docker compose bind
+      # mount of a missing source makes dockerd create it as a root-owned
+      # DIRECTORY. From 2026-12-11 every checkout died on that leftover
+      # ("unable to unlink 'schema_rbac.sql': 是個目錄", "cannot create
+      # directory at 'deploy/initdb': 拒絕不符權限的操作") before the sparse
+      # repair below could run. The runner user cannot remove root's files, but
+      # it can run docker (it runs compose), so a throwaway root container hands
+      # ownership back. Only a tracked file that exists as a non-runner-owned
+      # directory is deleted; everything else is only chown'd.
+      - name: Reclaim workspace paths that Docker created as root
+        run: |
+          set -euo pipefail
+          ws="${GITHUB_WORKSPACE}"
+          [ -d "${ws}" ] || exit 0
+          uid="$(id -u)"
+          gid="$(id -g)"
+          foreign="$(find "${ws}" -mindepth 1 ! -user "${uid}" -print 2>/dev/null | head -n 20 || true)"
+          [ -n "${foreign}" ] || exit 0
+          echo "::warning::workspace has paths not owned by the runner user; reclaiming them (first 20 below)"
+          printf '%s\n' "${foreign}"
+          bogus="${RUNNER_TEMP}/tracked-files-made-directories"
+          : > "${bogus}"
+          if git -C "${ws}" rev-parse --git-dir >/dev/null 2>&1; then
+            git -C "${ws}" ls-files | while IFS= read -r f; do
+              if [ -d "${ws}/${f}" ] && [ -n "$(find "${ws}/${f}" -maxdepth 0 ! -user "${uid}")" ]; then
+                printf '%s\n' "${f}" >> "${bogus}"
+              fi
+            done
+          fi
+          if [ -s "${bogus}" ]; then
+            echo "removing tracked files that exist as root-owned directories:"
+            cat "${bogus}"
+          fi
+          docker run --rm -e UID_GID="${uid}:${gid}" \
+            -v "${ws}:/w" -v "${bogus}:/bogus:ro" alpine:3.20 sh -euc '
+              while IFS= read -r f; do rm -rf "/w/${f}"; done < /bogus
+              chown -R "${UID_GID}" /w
+            '
+          left="$(find "${ws}" -mindepth 1 ! -user "$(id -u)" -print -quit 2>/dev/null || true)"
+          if [ -n "${left}" ]; then
+            echo "::error::still not owned by the runner user after reclaim: ${left}" >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
           ref: ut
