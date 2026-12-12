@@ -78,15 +78,16 @@ class WorkflowShapeTest(unittest.TestCase):
         """
         @purpose 確保 deploy 與 rollback 兩個 job 在用到 repo 檔案前都先修復工作目錄
         @given deploy.yml 的 deploy 與 rollback job
-        @step 讀第 1、2 個步驟
-        @pass 第 1 步是 actions/checkout，第 2 步是修復步驟
+        @step 找出 actions/checkout 步驟與緊接其後的步驟
+        @pass checkout 之後的下一步就是修復步驟（checkout 之前只允許 root 擁有檔案的回收步驟）
         @story #750
         """
         workflow = yaml.safe_load(DEPLOY_WF.read_text(encoding="utf-8"))
         for job in ("deploy", "rollback"):
             steps = workflow["jobs"][job]["steps"]
-            self.assertTrue(steps[0].get("uses", "").startswith("actions/checkout"), job)
-            self.assertEqual(steps[1].get("name"), REPAIR_STEP, job)
+            i = next(n for n, s in enumerate(steps) if s.get("uses", "").startswith("actions/checkout"))
+            self.assertEqual(i, 1, job)
+            self.assertEqual(steps[i + 1].get("name"), REPAIR_STEP, job)
 
 
 @unittest.skipUnless(shutil.which("git"), "需要 git")
