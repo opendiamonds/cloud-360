@@ -292,6 +292,8 @@ class TestDiagramStatusStartupPatch(unittest.TestCase):
             "_ensure_estimate_intake_schema",
             "_ensure_last_activity_schema",
             "_ensure_iac_draft_schema",
+            # #782 新增；漏掉它，CI 沒有 PostgreSQL 時會真的連 localhost:5432 而失敗。
+            "_ensure_project_access_schema",
         ]
         patches = [mock.patch.object(database, n) for n in names]
         patches.append(mock.patch.object(database.Base.metadata, "create_all"))
@@ -356,6 +358,8 @@ class TestDiagramStatusStartupPatch(unittest.TestCase):
             "_ensure_estimate_intake_schema",
             "_ensure_last_activity_schema",
             "_ensure_iac_draft_schema",
+            # #782 新增；漏掉它，CI 沒有 PostgreSQL 時會真的連 localhost:5432 而失敗。
+            "_ensure_project_access_schema",
         ]
         patches = [mock.patch.object(database, n) for n in names]
         patches.append(mock.patch.object(database.Base.metadata, "create_all"))
