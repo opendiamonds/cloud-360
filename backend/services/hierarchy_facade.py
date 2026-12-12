@@ -216,7 +216,9 @@ class HierarchyFacade:
 
     # -- 授權判定（唯一一份）------------------------------------------------
 
-    def _authorize(self, principal: Principal, action: str) -> None:
+    def _authorize(
+        self, principal: Principal, action: str, project_id: Optional[int] = None
+    ) -> None:
         """`BR1.1`：`K2` 判定。不通過 raise `HierarchyForbidden`。
 
         **判定先於任何讀寫**，失敗即中止（契約 `K-07` 的 `hard_rule`）。
@@ -233,6 +235,17 @@ class HierarchyFacade:
         if not principal.is_approved:
             raise HierarchyForbidden(story_id="K2", action=action)
         if not user_can(self._db, principal.role, "K2", action):
+            if action == "edit":
+                import services.project_access as project_access
+
+                if project_access.is_platform_admin(principal.role):
+                    project_access.add_audit(
+                        self._db,
+                        actor_user_id=principal.user_id,
+                        action=project_access.ACTION_ADMIN_WRITE_DENIED,
+                        project_id=project_id,
+                    )
+                    self._db.commit()
             raise HierarchyForbidden(story_id="K2", action=action)
 
     # -- 寫入路徑 -----------------------------------------------------------
@@ -300,13 +313,13 @@ class HierarchyFacade:
         project_visible: Callable[[int], bool],
     ):
         """`W2`。**非冪等**（`BR2.4`）。順序見上方註解。"""
-        self._authorize(principal, "edit")
+        self._authorize(principal, "edit", project_id=project_id)
         if not project_visible(project_id):
             raise HierarchyNotFound(PROJECT_NOT_FOUND_DETAIL)
-        # BR6.5：擁有者檢查**先於** BR2.2 的存在檢查，且兩者回同一種結果。
-        hierarchy_service.assert_project_owned_by(
-            self._db, project_id=project_id, user_id=principal.user_id
-        )
+        import services.project_access as project_access
+
+        if not project_access.caller_may_edit(self._db, principal, project_id):
+            raise HierarchyNotFound(PROJECT_NOT_FOUND_DETAIL)
         return hierarchy_service.create_system(
             self._db, project_id=project_id, name=name
         )
@@ -319,29 +332,31 @@ class HierarchyFacade:
         project_visible: Callable[[int], bool],
         project_admin: Callable[[int], bool],
     ) -> None:
-        """`W6`（專案）。本方法不級聯刪除系統；成員列由 DDL 的 `ON DELETE CASCADE` 連帶刪除。
+        """`W6`（專案）。刪除由 `hierarchy_service.delete_project` 同一筆清掉系統、成員與分享，架構圖只解除掛載。
 
-        **擁有者之外另要求 `project_admin`**（合併前必修第 25 列）：建立者可被另一位
-        管理者降為一般成員（`MembershipFacade.change_role` 不排除擁有者），只看
-        `owner_user_id` 會讓被降級的建立者仍能刪除整個專案，連帶刪除其他管理者的成員
-        列。判定由呼叫端注入（`MembershipFacade.project_admin_check`），本模組照舊不
-        import 成員關係符號（`BR87.3`）；順序在擁有者檢查之後，故非擁有者仍得 404。
+        誰可以刪：建立者（`owner_user_id`）或平台管理員。專案內角色不決定這件事，
+        所以注入的 `project_admin` 不參與判定；簽名保留，呼叫端不用改。
+        不是建立者、也不是平台管理員時，看不到的專案回 404，看得到但無權回 403。
 
-        成功後記一行 INFO，含刪除者 `actor_user_id`（`[PPD1]`=A）。只記 id，不記名稱；
-        **不記連帶刪除的筆數**——計數需讀成員關係與需求欄位的表，那會讓本層碰
-        `U19`／`U20` 的資料，違反 `BR87.3` 的方向（殘留，見 code-summary）。
+        成功後記一行 INFO，含刪除者 `actor_user_id`。只記 id，不記名稱。
         """
-        self._authorize(principal, "edit")
-        if not project_visible(project_id):
+        _ = project_admin
+        if not principal.is_approved or not user_can(self._db, principal.role, "K2", "view"):
+            raise HierarchyForbidden(story_id="K2", action="view")
+        from models import Project
+        import services.project_access as project_access
+
+        project = self._db.query(Project).filter(Project.id == project_id).first()
+        if project is None:
             raise HierarchyNotFound(PROJECT_NOT_FOUND_DETAIL)
-        # BR6.5 必須在 BR4.2／BR4.4 之前——那兩條完全不涉及擁有者
-        # （它們管預設標記與底下還有沒有東西），擋不住「刪除他人的專案」。
-        hierarchy_service.assert_project_owned_by(
-            self._db, project_id=project_id, user_id=principal.user_id
+        is_owner = project.owner_user_id == principal.user_id
+        if not project_access.is_platform_admin(principal.role) and not is_owner:
+            if not project_visible(project_id):
+                raise HierarchyNotFound(PROJECT_NOT_FOUND_DETAIL)
+            raise HierarchyForbidden(story_id="K2", action="delete")
+        hierarchy_service.delete_project(
+            self._db, project_id=project_id, actor_user_id=principal.user_id
         )
-        if not project_admin(project_id):
-            raise HierarchyProjectAdminRequired()
-        hierarchy_service.delete_project(self._db, project_id=project_id)
         logger.info(
             "刪除專案 project_id=%s actor_user_id=%s", project_id, principal.user_id
         )
@@ -504,10 +519,18 @@ class HierarchyFacade:
         批次形狀（ADR-0022 D-5），故語句數固定 3（授權、列舉、可見集合各 1），與擁有專案數無關。
         """
         self._authorize(principal, "view")
-        projects = hierarchy_service.list_projects(
-            self._db, owner_user_id=principal.user_id
-        )
+        import services.project_access as project_access
+
+        projects = project_access.list_usable_projects(self._db, principal)
         return [p for p in projects if project_visible(p.id)]
+
+    def list_shared_projects(self, principal: Principal):
+        """分享給呼叫者、且不是他建立的專案。缺 K2 view 時 403，不是空清單。"""
+        self._authorize(principal, "view")
+        import services.project_access as project_access
+
+        ids = project_access.shared_project_ids(self._db, principal)
+        return hierarchy_service.list_projects_by_ids(self._db, project_ids=ids)
 
     def list_systems(
         self,
@@ -604,21 +627,21 @@ class HierarchyFacade:
     def list_diagrams_of_system(
         self, principal: Principal, *, system_id: int
     ) -> list:
-        """系統下呼叫者擁有的圖：`[(diagram_id, title), ...]`。**唯讀、冪等。**
+        """系統下已掛載的圖：`[(diagram_id, title), ...]`。**唯讀、冪等。**
 
-        `U12 work-orchestrator` 的跨單元新增（`U12` functional-spec 2.4／
-        `BR56.1`／`BR56.3`：作業對象只指定系統時，換成目標圖集合）。
-
-        列舉型讀取，套用 `BR6.1` 的擁有者範圍：先 `_authorize(view)`，再以
-        `assert_system_owned_by` 確認系統屬於請求者——不屬於者回「查不到」
-        （`HierarchyNotFound`），與真正的不存在同一種結果。
+        專案擁有者與被分享的人，會看到該系統底下全部已掛載的圖。
+        其他人回「查不到」（`HierarchyNotFound`），與系統不存在同一種結果。
         """
         self._authorize(principal, "view")
-        hierarchy_service.assert_system_owned_by(
-            self._db, system_id=system_id, user_id=principal.user_id
+        project_id = hierarchy_service.get_project_of_system(
+            self._db, system_id=system_id
         )
+        from services.project_access import artifacts_follow_project
+
+        if not artifacts_follow_project(self._db, principal, project_id):
+            raise HierarchyNotFound(SYSTEM_NOT_FOUND_DETAIL)
         return hierarchy_service.list_diagrams_of_system(
-            self._db, system_id=system_id, owner_user_id=principal.user_id
+            self._db, system_id=system_id, owner_user_id=None
         )
 
     def list_diagram_changes(
@@ -640,9 +663,21 @@ class HierarchyFacade:
         `NFR7.1`：回應**不得被呈現為完整變更歷史**；涵蓋範圍由 `source` 宣告。
         """
         self._authorize(principal, "view")
+        owner_user_id: Optional[int] = principal.user_id
+        if system_id is not None:
+            from services.project_access import artifacts_follow_project
+
+            try:
+                project_id = hierarchy_service.get_project_of_system(
+                    self._db, system_id=system_id
+                )
+            except HierarchyNotFound:
+                return []
+            if artifacts_follow_project(self._db, principal, project_id):
+                owner_user_id = None
         return hierarchy_service.list_diagram_changes(
             self._db,
-            owner_user_id=principal.user_id,
+            owner_user_id=owner_user_id,
             label=label,
             system_id=system_id,
         )

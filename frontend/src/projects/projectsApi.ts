@@ -23,6 +23,13 @@ import type { components } from '../types/api';
 export type ProjectOut = components['schemas']['ProjectOut'];
 export type SystemOut = components['schemas']['SystemOut'];
 export type DiagramChangeOut = components['schemas']['DiagramChangeOut'];
+export type ShareOut = components['schemas']['ShareOut'];
+export type ShareRowOut = components['schemas']['ShareRowOut'];
+export type ShareUserOut = components['schemas']['ShareUserOut'];
+export type DeletionPreviewOut = components['schemas']['DeletionPreviewOut'];
+
+/** 分享與刪除等候上限。逾時只重新載入，不自動再送一次。 */
+export const WRITE_WAIT_MS = 10_000;
 
 const BASE = '/api/hierarchy';
 
@@ -72,6 +79,9 @@ export async function requestJson(
       },
     });
   } catch {
+    if (init.signal?.aborted) {
+      throw new ApiError(0, '等待超過 10 秒');
+    }
     throw new ApiError(0, '連線失敗');
   }
   const body = await readJson(res);
@@ -81,10 +91,119 @@ export async function requestJson(
   return body;
 }
 
-/** 端點 1：可見的專案（`GET /api/hierarchy/projects`，依 id 遞增）。 */
+/** 端點 1：我的專案（`GET /api/hierarchy/projects`，依 id 遞增）。 */
 export async function listProjects(token: string): Promise<ProjectOut[]> {
   const body = await requestJson(token, `${BASE}/projects`, { method: 'GET' }, '讀取專案失敗');
   return (body ?? []) as ProjectOut[];
+}
+
+/** 分享給自己、且不是自己建立的專案。 */
+export async function listSharedProjects(token: string): Promise<ProjectOut[]> {
+  const body = await requestJson(
+    token,
+    `${BASE}/projects/shared`,
+    { method: 'GET' },
+    '讀取共享專案失敗'
+  );
+  return (body ?? []) as ProjectOut[];
+}
+
+/** 自己建立的，加上分享給自己的。同一專案只留一筆，依 id 遞增。 */
+export async function listUsableProjects(token: string): Promise<ProjectOut[]> {
+  const [mine, shared] = await Promise.all([listProjects(token), listSharedProjects(token)]);
+  const byId = new Map<number, ProjectOut>();
+  for (const project of [...mine, ...shared]) byId.set(project.id, project);
+  return [...byId.values()].sort((a, b) => a.id - b.id);
+}
+
+async function writeWithTimeout(
+  token: string,
+  path: string,
+  init: RequestInit,
+  fallbackMessage: string
+): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WRITE_WAIT_MS);
+  try {
+    return await requestJson(
+      token,
+      path,
+      { ...init, signal: controller.signal },
+      fallbackMessage
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function shareProject(
+  token: string,
+  projectId: number,
+  recipientUserId: number
+): Promise<ShareOut> {
+  const body = await writeWithTimeout(
+    token,
+    `${BASE}/projects/${projectId}/shares`,
+    { method: 'POST', body: JSON.stringify({ recipient_user_id: recipientUserId }) },
+    '分享失敗'
+  );
+  return body as ShareOut;
+}
+
+export async function revokeShare(
+  token: string,
+  projectId: number,
+  recipientUserId: number
+): Promise<void> {
+  await writeWithTimeout(
+    token,
+    `${BASE}/projects/${projectId}/shares/${recipientUserId}`,
+    { method: 'DELETE' },
+    '收回失敗'
+  );
+}
+
+/** 分享下拉選單：目前所有使用者，依帳號名稱排序。 */
+export async function listShareUsers(token: string): Promise<ShareUserOut[]> {
+  const body = await requestJson(
+    token,
+    `${BASE}/projects/share-users`,
+    { method: 'GET' },
+    '讀取使用者失敗'
+  );
+  return (body ?? []) as ShareUserOut[];
+}
+
+export async function listProjectShares(token: string, projectId: number): Promise<ShareRowOut[]> {
+  const body = await requestJson(
+    token,
+    `${BASE}/projects/${projectId}/shares`,
+    { method: 'GET' },
+    '讀取分享失敗'
+  );
+  return (body ?? []) as ShareRowOut[];
+}
+
+export async function fetchDeletionPreview(
+  token: string,
+  projectId: number
+): Promise<DeletionPreviewOut> {
+  const body = await requestJson(
+    token,
+    `${BASE}/projects/${projectId}/deletion-preview`,
+    { method: 'GET' },
+    '讀取刪除內容失敗'
+  );
+  return body as DeletionPreviewOut;
+}
+
+export async function deleteProject(token: string, projectId: number): Promise<void> {
+  await writeWithTimeout(
+    token,
+    `${BASE}/projects/${projectId}`,
+    { method: 'DELETE' },
+    '刪除失敗'
+  );
 }
 
 /**
@@ -157,7 +276,7 @@ export type DiagramSystemOut = components['schemas']['DiagramSystemOut'];
 
 /**
  * `GET /api/collab/diagrams` 的一列。該端點沒有回應模型（`openapi.json` 無 schema 可產型別），
- * 故這裡只宣告本檔用到的欄位；`system_id` 只對自己擁有的圖有值（伺服器對分享的圖一律給 null）。
+ * 故這裡只宣告本檔用到的欄位。`system_id` 出現在自己的圖，以及掛在看得到的專案上的圖。
  */
 export interface MyDiagram {
   id: number;
@@ -166,10 +285,10 @@ export interface MyDiagram {
   system_id: number | null;
 }
 
-/** 我看得到的架構圖（含歸屬）。只保留自己擁有的圖——掛載只能動自己的圖。 */
+/** 看得到的架構圖。自己的圖，以及已掛在看得到的專案上的圖。掛載只改自己的圖。 */
 export async function listMyDiagrams(token: string): Promise<MyDiagram[]> {
   const body = await requestJson(token, '/api/collab/diagrams', { method: 'GET' }, '讀取架構圖失敗');
-  return ((body ?? []) as MyDiagram[]).filter((d) => d.is_owner);
+  return ((body ?? []) as MyDiagram[]).filter((d) => d.is_owner || d.system_id != null);
 }
 
 /**

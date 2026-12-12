@@ -265,13 +265,17 @@ const system = (id: number, projectId: number, name: string) => ({
   created_at: '2026-09-02T00:00:00Z',
 });
 
-/** 專案清單（GET /api/hierarchy/projects）與每個專案的系統扇出。 */
+/** 專案清單（GET projects／projects/shared）與每個專案的系統扇出。listUsableProjects 會同時打兩支。 */
 async function projectsApi(
   page: Page,
   opts: { projects?: ReturnType<typeof project>[]; status?: number } = {}
 ): Promise<void> {
   const projects = opts.projects ?? [];
   const status = opts.status ?? 200;
+  await page.route(/\/api\/hierarchy\/projects\/shared(\?.*)?$/, (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return json(route, 200, []);
+  });
   await page.route(/\/api\/hierarchy\/projects(\?.*)?$/, (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     return json(route, status, status === 200 ? projects : { detail: '讀取失敗' });

@@ -136,20 +136,36 @@ def _arch_can_review(db: Session, user: User) -> bool:
         authorization_status=getattr(user, "authorization_status", "approved"),
     )
 
+def _project_diagrams(user: User, db: Session) -> List[UserDiagram]:
+    """掛在看得到的專案底下的圖。專案一分享，這些產物跟著分享。"""
+    from services.hierarchy_facade import mint_principal
+    from services.project_access import diagrams_on_visible_projects
+
+    return diagrams_on_visible_projects(db, mint_principal(user))
+
+
+def _on_visible_project(user: User, diagram: UserDiagram, db: Session) -> bool:
+    from services.hierarchy_facade import mint_principal
+    from services.project_access import diagram_visible_via_project
+
+    return diagram_visible_via_project(db, mint_principal(user), diagram)
+
+
 def _visible_diagrams(user: User, db: Session) -> List[UserDiagram]:
     """
     架構圖可見範圍：
-    - 有編輯：自己的圖 + 被分享的圖
-    - 僅檢視／僅審核（無編輯）：只能看別人分享給自己的圖
+    - 有編輯：自己的圖 + 被分享的圖 + 看得到的專案底下的圖
+    - 僅檢視／僅審核（無編輯）：別人分享的圖，以及看得到的專案底下的圖
     """
     if not _arch_can_view(db, user):
         return []
     shared = list(user.shared_diagrams or [])
+    via_project = _project_diagrams(user, db)
     if _arch_can_edit(db, user):
         owned = db.query(UserDiagram).filter(UserDiagram.user_id == user.id).all()
-        all_diagrams = list({d.id: d for d in (owned + shared)}.values())
+        all_diagrams = list({d.id: d for d in (owned + shared + via_project)}.values())
     else:
-        all_diagrams = shared
+        all_diagrams = list({d.id: d for d in (shared + via_project)}.values())
     all_diagrams.sort(key=lambda x: x.updated_at, reverse=True)
     return all_diagrams
 
@@ -162,16 +178,17 @@ def _get_accessible_diagram(
     diagram = db.query(UserDiagram).filter(UserDiagram.id == diagram_id).first()
     if not diagram:
         raise HTTPException(status_code=404, detail="Diagram not found")
-    # 無編輯時：僅允許被分享的圖（不可開自己擁有的圖）
+    # 無編輯時：僅允許被分享的圖，或掛在看得到的專案底下的圖（不可開自己擁有、且未被分享的圖）
+    via_project = _on_visible_project(user, diagram, db)
     if not _arch_can_edit(db, user):
         shared_ids = {d.id for d in (user.shared_diagrams or [])}
-        if diagram.id not in shared_ids:
+        if diagram.id not in shared_ids and not via_project:
             raise HTTPException(
                 status_code=403,
                 detail="僅檢視／審核權限只能開啟他人分享的架構圖",
             )
         return diagram
-    if not _user_can_access_diagram(user, diagram):
+    if not _user_can_access_diagram(user, diagram) and not via_project:
         raise HTTPException(status_code=403, detail="Access denied")
     return diagram
 
@@ -353,9 +370,13 @@ def list_my_diagrams(
             "title": d.title,
             "updated_at": d.updated_at,
             "is_owner": d.user_id == current_user.id,
-            # build-and-test F1：系統頁列出「我的圖」與其目前歸屬。只對自己擁有的圖給值——
-            # 別人分享的圖的歸屬屬於別人的專案結構，不外露。
-            "system_id": d.system_id if d.user_id == current_user.id else None,
+            # 自己的圖，以及掛在看得到的專案上的圖，都帶系統歸屬。
+            # 只被單張圖分享、又沒掛在看得到的專案上的圖，不外露別人的專案結構。
+            "system_id": (
+                d.system_id
+                if d.user_id == current_user.id or _on_visible_project(current_user, d, db)
+                else None
+            ),
         }
         for d in all_diagrams
     ]

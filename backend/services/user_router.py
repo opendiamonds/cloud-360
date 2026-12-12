@@ -89,6 +89,7 @@ ROLE_DISPLAY_NAMES = {
     "Security_Reviewer": "資安審查員",
     "Platform_Admin": "平台管理員",
     "Platform_Owner": "平台擁有者",
+    "Project_Owner": "專案擁有者",
 }
 
 # 註冊角色目錄「可使用功能」顯示名（對齊 Admin 矩陣／role-permission-design）
@@ -126,7 +127,7 @@ STORY_FEATURE_LABELS = {
     # （BR4.5）。該端點本就逐角色列出其持有能力的中文標籤，這是它的既有設計
     # 目的；它不揭露的是「誰是什麼角色」。K1–K4 不改變揭露的類別。
     "K1": "統一入口頁",
-    "K2": "專案／系統階層",
+    "K2": "專案管理",
     "K3": "專案成員管理",
     "K4": "需求欄位",
 }

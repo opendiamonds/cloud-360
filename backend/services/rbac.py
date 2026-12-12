@@ -32,6 +32,7 @@ CANONICAL_ROLES: List[str] = [
     "Security_Reviewer",
     "Platform_Admin",
     "Platform_Owner",
+    "Project_Owner",
 ]
 
 STORY_IDS: List[str] = sorted({row[1] for row in DEFAULT_ROLE_PERMISSIONS})

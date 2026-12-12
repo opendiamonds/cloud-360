@@ -512,6 +512,14 @@ class MembershipFacade:
                 role=membership_service.ROLE_PROJECT_ADMIN,
                 invited_by=None,
             )
+            import services.project_access as project_access
+
+            project_access.add_audit(
+                self._db,
+                actor_user_id=principal.user_id,
+                action=project_access.ACTION_PROJECT_CREATED,
+                project_id=project.id,
+            )
             self._db.commit()
             self._db.refresh(project)
             return project
@@ -538,9 +546,9 @@ class MembershipFacade:
         需要 id 集合作參數）。被拒時該結果直接丟棄、不回傳任何東西，故不外洩；
         但「判定先於任何讀取」在這一支是**先讀一次 id、再判定**。
         """
-        project_ids = membership_service.visible_project_ids(
-            self._db, user_id=principal.user_id
-        )
+        import services.project_access as project_access
+
+        project_ids = project_access.my_project_ids(self._db, principal)
         return HierarchyFacade(self._db).list_projects_by_ids(
             principal, project_ids=project_ids
         )
@@ -561,9 +569,9 @@ class MembershipFacade:
         hierarchy = HierarchyFacade(self._db)
         if not hierarchy.project_exists(principal, project_id=project_id):
             raise MembershipNotFound(PROJECT_NOT_FOUND_DETAIL)
-        if not membership_service.is_project_visible(
-            self._db, project_id=project_id, user_id=principal.user_id
-        ):
+        import services.project_access as project_access
+
+        if not project_access.can_see_project(self._db, principal, project_id):
             raise MembershipNotFound(PROJECT_NOT_FOUND_DETAIL)
         return hierarchy.list_systems_unscoped(principal, project_id=project_id)
 
@@ -604,9 +612,9 @@ class MembershipFacade:
         def _visible(project_id: int) -> bool:
             ids = self._visible_ids.get(user_id)
             if ids is None:
-                ids = frozenset(
-                    membership_service.visible_project_ids(self._db, user_id=user_id)
-                )
+                import services.project_access as project_access
+
+                ids = project_access.visible_id_set(self._db, principal)
                 self._visible_ids[user_id] = ids
             return int(project_id) in ids
 

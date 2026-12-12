@@ -870,6 +870,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/hierarchy/projects/share-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Share Users
+         * @description 分享下拉選單用的使用者。依帳號名稱排序。
+         */
+        get: operations["list_project_share_users_api_hierarchy_projects_share_users_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hierarchy/projects/shared": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Shared Projects
+         * @description 分享給呼叫者、且不是他建立的專案。沒有檢視權時是 403，不是空清單。
+         */
+        get: operations["list_shared_projects_api_hierarchy_projects_shared_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/hierarchy/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -882,9 +922,67 @@ export interface paths {
         post?: never;
         /**
          * Delete Project
-         * @description `W6`（專案）。底下仍有系統時回 **409** 並說明剩餘數量（`BR4.4`）。
+         * @description 刪除專案。建立者或平台管理員可刪；系統、成員與分享一併移除，架構圖只解除掛載。
          */
         delete: operations["delete_project_api_hierarchy_projects__project_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hierarchy/projects/{project_id}/deletion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Deletion Preview
+         * @description 刪除確認要列出的系統、成員與分享。不刪任何東西。
+         */
+        get: operations["project_deletion_preview_api_hierarchy_projects__project_id__deletion_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hierarchy/projects/{project_id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Project Shares */
+        get: operations["list_project_shares_api_hierarchy_projects__project_id__shares_get"];
+        put?: never;
+        /**
+         * Share Project
+         * @description 新分享回 201；已經分享過回 200，且不會再寫一筆稽核。
+         */
+        post: operations["share_project_api_hierarchy_projects__project_id__shares_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hierarchy/projects/{project_id}/shares/{recipient_user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke Share */
+        delete: operations["revoke_share_api_hierarchy_projects__project_id__shares__recipient_user_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -933,6 +1031,206 @@ export interface paths {
          * @description `W6`（系統）。仍有架構圖歸屬時回 **409** 並說明張數（`BR4.3`）。
          */
         delete: operations["delete_system_api_hierarchy_systems__system_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iac/advice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Iac Advice
+         * @description D1 edit. Streams an explanation of the draft already produced for this diagram.
+         */
+        post: operations["iacAdvice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iac/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Iac Download
+         * @description D1 edit. Severity does not block the zip.
+         */
+        get: operations["iacDownloadZip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iac/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Iac Replace Draft Files
+         * @description D1 edit. Replaces the current draft's .tf text. Does not call a model.
+         */
+        post: operations["iacReplaceDraftFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iac/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Iac Generate
+         * @description D1 edit. JSON by default. Accept: text/event-stream yields progress, note tokens, then the draft.
+         */
+        post: operations["iacGenerate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iac/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Iac Get Readiness
+         * @description D1 view. Classifies visible diagrams before generate. Does not call a model.
+         */
+        get: operations["iacGetReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iac/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Iac Save Draft
+         * @description D1 edit. Writes the current draft, both notes, and the scan for that draft. Does not call a model.
+         */
+        post: operations["iacSaveDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iac/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Iac Scan
+         * @description D2 edit. diagram_id scans the saved draft. files scans uploaded .tf text and leaves the draft in place.
+         */
+        post: operations["iacScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iac/scan-advice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Iac Scan Advice
+         * @description D2 edit. Streams a note about the latest scan. Does not rescan.
+         */
+        post: operations["iacScanAdvice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iac/secrets/rewrite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Iac Secrets Rewrite
+         * @description D3 edit. Omitted report_id uses the latest succeeded report.
+         */
+        post: operations["iacSecretsRewrite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iac/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Iac Get Session
+         * @description D1 view. An empty slot is 200 with null artifact fields. A saved draft is loaded when memory is empty.
+         */
+        get: operations["iacGetSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1248,6 +1546,22 @@ export interface components {
             /** Messages */
             messages: components["schemas"]["Message"][];
         };
+        /** CheckItemModel */
+        CheckItemModel: {
+            /** Id */
+            id: string;
+            /** Path */
+            path?: string | null;
+            /** Resource */
+            resource?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "failed" | "skipped";
+            /** Title */
+            title: string;
+        };
         /** CloudEstimateView */
         CloudEstimateView: {
             checks: components["schemas"]["MechanicalCheckView"];
@@ -1375,6 +1689,19 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** DeletionPreviewOut */
+        DeletionPreviewOut: {
+            /** Members */
+            members: components["schemas"]["MemberNameOut"][];
+            /** Name */
+            name: string;
+            /** Project Id */
+            project_id: number;
+            /** Shares */
+            shares: components["schemas"]["ShareRowOut"][];
+            /** Systems */
+            systems: string[];
+        };
         /** DetectProviderBody */
         DetectProviderBody: {
             /** Xml Data */
@@ -1397,6 +1724,20 @@ export interface components {
             /** Source */
             source: string;
         };
+        /** DiagramReadinessModel */
+        DiagramReadinessModel: {
+            /** Diagram Id */
+            diagram_id: number;
+            /** Node Count */
+            node_count: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "empty" | "unreadable";
+            /** Title */
+            title: string;
+        };
         /**
          * DiagramSystemIn
          * @description `system_id` 為 null 表示取消掛載。欄位必填（可為 null），不給預設值：
@@ -1412,6 +1753,21 @@ export interface components {
             diagram_id: number;
             /** System Id */
             system_id?: number | null;
+        };
+        /** DraftSummaryModel */
+        DraftSummaryModel: {
+            /** Created At */
+            created_at: string;
+            /** Diagram Id */
+            diagram_id: number;
+            /** Draft Id */
+            draft_id: string;
+            module_tree: components["schemas"]["ModuleTreeModel"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "succeeded" | "failed";
         };
         /** EstimateSetDetailView */
         EstimateSetDetailView: {
@@ -1501,12 +1857,39 @@ export interface components {
             /** Value */
             value?: string | null;
         };
+        /** FileEntryModel */
+        FileEntryModel: {
+            /** Content */
+            content: string;
+            /** Path */
+            path: string;
+        };
         /**
          * FilledState
          * @description 三態（`ADR-015`；推導規則見 `BR44.1`）。
          * @enum {string}
          */
         FilledState: "never_filled" | "filled" | "cleared";
+        /** FindingModel */
+        FindingModel: {
+            /** Detail */
+            detail?: string | null;
+            /** Id */
+            id: string;
+            /** Path */
+            path?: string | null;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "INFO" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            /** Title */
+            title: string;
+        };
+        /** GenerateResponseModel */
+        GenerateResponseModel: {
+            draft: components["schemas"]["DraftSummaryModel"];
+        };
         /**
          * GuardedProjectRef
          * @description `LastAdminGuardReport` 的一項。
@@ -1635,6 +2018,13 @@ export interface components {
             /** Quantity Positive */
             quantity_positive: boolean;
             total_reconciled: components["schemas"]["TotalReconciledView"];
+        };
+        /** MemberNameOut */
+        MemberNameOut: {
+            /** User Id */
+            user_id: number;
+            /** Username */
+            username: string;
         };
         /**
          * MemberView
@@ -1769,6 +2159,11 @@ export interface components {
             /** Role */
             role: string;
         };
+        /** ModuleTreeModel */
+        ModuleTreeModel: {
+            /** Files */
+            files: components["schemas"]["FileEntryModel"][];
+        };
         /** OffendersView */
         OffendersView: {
             /** Currency Ordinals */
@@ -1831,6 +2226,11 @@ export interface components {
              * @default aws
              */
             provider: string;
+        };
+        /** ReadinessResponseModel */
+        ReadinessResponseModel: {
+            /** Diagrams */
+            diagrams: components["schemas"]["DiagramReadinessModel"][];
         };
         /** RegisterRequest */
         RegisterRequest: {
@@ -1926,6 +2326,29 @@ export interface components {
             /** Seeded */
             seeded: number;
         };
+        /** RewriteResponseModel */
+        RewriteResponseModel: {
+            draft: components["schemas"]["DraftSummaryModel"];
+            rewrite: components["schemas"]["RewriteResultModel"];
+        };
+        /** RewriteResultModel */
+        RewriteResultModel: {
+            /** Created At */
+            created_at: string;
+            /** Draft Id */
+            draft_id: string;
+            /** Report Id */
+            report_id: string;
+            /** Rewrite Id */
+            rewrite_id: string;
+            /** Rewritten Paths */
+            rewritten_paths: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "succeeded" | "failed";
+        };
         /** RolePermissionRow */
         RolePermissionRow: {
             /** Can Edit */
@@ -1971,20 +2394,104 @@ export interface components {
             /** Xml Data */
             xml_data: string;
         };
+        /** SaveDraftResponseModel */
+        SaveDraftResponseModel: {
+            /** Diagram Id */
+            diagram_id: number;
+            /** Draft Id */
+            draft_id: string;
+            /** Saved At */
+            saved_at: string;
+        };
         /** SaveEstimateBody */
         SaveEstimateBody: {
             /** Name */
             name: string;
+        };
+        /** ScanReportModel */
+        ScanReportModel: {
+            /** Checks */
+            checks?: components["schemas"]["CheckItemModel"][];
+            /** Created At */
+            created_at: string;
+            /** Diagram Id */
+            diagram_id: number;
+            /** Draft Id */
+            draft_id: string;
+            /** Findings */
+            findings: components["schemas"]["FindingModel"][];
+            /**
+             * Max Severity
+             * @enum {string}
+             */
+            max_severity: "NONE" | "INFO" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            /** Report Id */
+            report_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "succeeded" | "failed";
+        };
+        /** ScanResponseModel */
+        ScanResponseModel: {
+            report: components["schemas"]["ScanReportModel"];
+        };
+        /** SessionSnapshotModel */
+        SessionSnapshotModel: {
+            /** Advice */
+            advice?: string | null;
+            /** Diagram Id */
+            diagram_id: number;
+            draft?: components["schemas"]["DraftSummaryModel"] | null;
+            latest_rewrite?: components["schemas"]["RewriteResultModel"] | null;
+            latest_scan?: components["schemas"]["ScanReportModel"] | null;
+            /** Scan Advice */
+            scan_advice?: string | null;
         };
         /** ShareDiagramRequest */
         ShareDiagramRequest: {
             /** User Ids */
             user_ids: number[];
         };
+        /** ShareIn */
+        ShareIn: {
+            /** Recipient User Id */
+            recipient_user_id: number;
+        };
+        /** ShareOut */
+        ShareOut: {
+            /** Already Shared */
+            already_shared: boolean;
+            /** Project Id */
+            project_id: number;
+            /** Recipient User Id */
+            recipient_user_id: number;
+            /** Share Id */
+            share_id: number;
+            /** Shared By User Id */
+            shared_by_user_id: number;
+        };
         /** ShareReplaceBody */
         ShareReplaceBody: {
             /** User Ids */
             user_ids?: number[];
+        };
+        /** ShareRowOut */
+        ShareRowOut: {
+            /** Recipient User Id */
+            recipient_user_id: number;
+            /** Share Id */
+            share_id: number;
+            /** Username */
+            username: string;
+        };
+        /** ShareUserOut */
+        ShareUserOut: {
+            /** Id */
+            id: number;
+            /** Username */
+            username: string;
         };
         /** StartReviewBody */
         StartReviewBody: {
@@ -3995,6 +4502,53 @@ export interface operations {
             };
         };
     };
+    list_project_share_users_api_hierarchy_projects_share_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareUserOut"][];
+                };
+            };
+            /** @description 沒有編輯專案的權限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_shared_projects_api_hierarchy_projects_shared_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"][];
+                };
+            };
+        };
+    };
     delete_project_api_hierarchy_projects__project_id__delete: {
         parameters: {
             query?: never;
@@ -4015,6 +4569,168 @@ export interface operations {
             };
             /** @description 衝突：名稱重複、預設組不可刪除，或底下仍有系統／架構圖（訊息含剩餘數量） */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    project_deletion_preview_api_hierarchy_projects__project_id__deletion_preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_shares_api_hierarchy_projects__project_id__shares_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareRowOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    share_project_api_hierarchy_projects__project_id__shares_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareOut"];
+                };
+            };
+            /** @description 不能分享給自己、建立者或不存在的帳號 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 沒有編輯權，或呼叫者是平台管理員 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 查不到專案 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_share_api_hierarchy_projects__project_id__shares__recipient_user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                recipient_user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 沒有編輯權，或呼叫者是平台管理員 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 查不到專案或沒有這筆分享 */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4135,6 +4851,333 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    iacAdvice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                } | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    iacDownloadZip: {
+        parameters: {
+            query?: {
+                diagram_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    iacReplaceDraftFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                } | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerateResponseModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    iacGenerate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                } | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerateResponseModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    iacGetReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessResponseModel"];
+                };
+            };
+        };
+    };
+    iacSaveDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                } | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveDraftResponseModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    iacScan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                } | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanResponseModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    iacScanAdvice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                } | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    iacSecretsRewrite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                } | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewriteResponseModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    iacGetSession: {
+        parameters: {
+            query?: {
+                diagram_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionSnapshotModel"];
+                };
             };
             /** @description Validation Error */
             422: {

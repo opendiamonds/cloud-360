@@ -1721,12 +1721,13 @@ test.describe('U14 entry page', () => {
   });
 
   /**
-   * @purpose 空狀態只依權限顯示大腦能交辦的兩張卡；點卡片填入範例句、不送出；紀錄為空而作業對象非空時另顯示一行說明（BR98.1、BR93.4）。
+   * @purpose 空狀態只依權限顯示大腦能交辦的提示詞；點提示詞填入範例句、不送出；紀錄為空而作業對象非空時另顯示一行說明（BR98.1、BR93.4）。
    * @ui / | 入口頁 brain-empty-card-*
    * @given 三種權限：全權限、只有 K1＋C1、只有 K1；另一案作業對象非空
-   * @step 全權限者 | 兩張卡皆在；點「架構設計與檢視」 | 輸入列填入範例句並取得焦點，user_message 0 則
-   * @step 只有 K1＋C1 | 只有成本卡
-   * @step 只有 K1 | 兩張卡皆無，顯示「或直接說出你要做什麼」
+   * @step 全權限者 | 架構設計、架構檢視、成本分析三則皆在；點架構設計 | 輸入列填入範例句並取得焦點，user_message 0 則
+   * @step 只有 K1＋C1 | 只有成本提示詞
+   * @step 只有 K1 | 上述提示詞皆無，顯示「或直接說出你要做什麼」
+   * @step 只有 K1＋D1＋D2＋D3 | 出現 Terraform 產出、IaC 安全掃描、Secret／敏感值，沒有架構與成本
    * @step 作業對象為專案 1 而紀錄為空 | 顯示「先前的對話大腦仍記得，只是這裡不再顯示」
    * @pass 卡片依權限且不自動送出
    * @story US8.1
@@ -1736,6 +1737,9 @@ test.describe('U14 entry page', () => {
     await page.goto('/');
     await waitReady(page);
     await expect(page.getByTestId('brain-empty-card-architecture')).toBeVisible();
+    await expect(page.getByTestId('brain-empty-card-review')).toContainText(
+      '幫我檢查這份架構符不符合 Well-Architected',
+    );
     await expect(page.getByTestId('brain-empty-card-cost')).toBeVisible();
     await page.getByTestId('brain-empty-card-architecture').click();
     await expect(page.getByTestId('brain-input')).toHaveValue('幫我畫一張電商網站的雲端架構圖');
@@ -1762,8 +1766,16 @@ test.describe('U14 entry page', () => {
     const bare = await open(['K1']);
     await expect(bare.p.getByTestId('brain-empty-card-cost')).toHaveCount(0);
     await expect(bare.p.getByTestId('brain-empty-card-architecture')).toHaveCount(0);
+    await expect(bare.p.getByTestId('brain-empty-card-terraform')).toHaveCount(0);
     await expect(bare.p.getByText('或直接說出你要做什麼')).toBeVisible();
     await bare.ctx.close();
+    const iac = await open(['K1', 'D1', 'D2', 'D3']);
+    await expect(iac.p.getByTestId('brain-empty-card-terraform')).toContainText('幫我把這張架構圖產出 Terraform');
+    await expect(iac.p.getByTestId('brain-empty-card-scan')).toContainText('幫我掃描這份 Terraform 有沒有安全問題');
+    await expect(iac.p.getByTestId('brain-empty-card-secrets')).toContainText('幫我把草稿裡的敏感值改成 Secret 引用');
+    await expect(iac.p.getByTestId('brain-empty-card-architecture')).toHaveCount(0);
+    await expect(iac.p.getByTestId('brain-empty-card-cost')).toHaveCount(0);
+    await iac.ctx.close();
     const remembered = await open(ALL_PERMS, { pid: '1', sid: null, did: null });
     await expect(remembered.p.getByTestId('brain-transcript-remembered')).toHaveText('先前的對話大腦仍記得，只是這裡不再顯示');
     await remembered.ctx.close();

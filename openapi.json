@@ -118,6 +118,56 @@
         "title": "ChatRequest",
         "type": "object"
       },
+      "CheckItemModel": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "resource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "failed",
+              "skipped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status"
+        ],
+        "title": "CheckItemModel",
+        "type": "object"
+      },
       "CloudEstimateView": {
         "properties": {
           "checks": {
@@ -410,6 +460,48 @@
         "title": "DeleteUserConflict",
         "type": "object"
       },
+      "DeletionPreviewOut": {
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/MemberNameOut"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "integer"
+          },
+          "shares": {
+            "items": {
+              "$ref": "#/components/schemas/ShareRowOut"
+            },
+            "title": "Shares",
+            "type": "array"
+          },
+          "systems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Systems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "project_id",
+          "name",
+          "systems",
+          "members",
+          "shares"
+        ],
+        "title": "DeletionPreviewOut",
+        "type": "object"
+      },
       "DetectProviderBody": {
         "properties": {
           "xml_data": {
@@ -474,6 +566,39 @@
         "title": "DiagramChangeOut",
         "type": "object"
       },
+      "DiagramReadinessModel": {
+        "properties": {
+          "diagram_id": {
+            "title": "Diagram Id",
+            "type": "integer"
+          },
+          "node_count": {
+            "title": "Node Count",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "empty",
+              "unreadable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "diagram_id",
+          "title",
+          "status",
+          "node_count"
+        ],
+        "title": "DiagramReadinessModel",
+        "type": "object"
+      },
       "DiagramSystemIn": {
         "description": "`system_id` 為 null 表示取消掛載。欄位必填（可為 null），不給預設值：\n漏傳欄位應是 422，而不是被讀成「取消掛載」。",
         "properties": {
@@ -517,6 +642,42 @@
           "diagram_id"
         ],
         "title": "DiagramSystemOut",
+        "type": "object"
+      },
+      "DraftSummaryModel": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "diagram_id": {
+            "title": "Diagram Id",
+            "type": "integer"
+          },
+          "draft_id": {
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "module_tree": {
+            "$ref": "#/components/schemas/ModuleTreeModel"
+          },
+          "status": {
+            "enum": [
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft_id",
+          "diagram_id",
+          "status",
+          "module_tree",
+          "created_at"
+        ],
+        "title": "DraftSummaryModel",
         "type": "object"
       },
       "EstimateSetDetailView": {
@@ -773,6 +934,24 @@
         "title": "FieldView",
         "type": "object"
       },
+      "FileEntryModel": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ],
+        "title": "FileEntryModel",
+        "type": "object"
+      },
       "FilledState": {
         "description": "三態（`ADR-015`；推導規則見 `BR44.1`）。",
         "enum": [
@@ -782,6 +961,70 @@
         ],
         "title": "FilledState",
         "type": "string"
+      },
+      "FindingModel": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "severity": {
+            "enum": [
+              "INFO",
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "severity",
+          "title"
+        ],
+        "title": "FindingModel",
+        "type": "object"
+      },
+      "GenerateResponseModel": {
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/DraftSummaryModel"
+          }
+        },
+        "required": [
+          "draft"
+        ],
+        "title": "GenerateResponseModel",
+        "type": "object"
       },
       "GuardedProjectRef": {
         "description": "`LastAdminGuardReport` 的一項。\n\n**必須同時含 id 與名稱**：`entities.md` 逐字「只給 id 的話畫面無法告知\n使用者是哪個專案」。",
@@ -1114,6 +1357,24 @@
         "title": "MechanicalCheckView",
         "type": "object"
       },
+      "MemberNameOut": {
+        "properties": {
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "username"
+        ],
+        "title": "MemberNameOut",
+        "type": "object"
+      },
       "MemberView": {
         "description": "facade 對外回傳的成員檢視（`list_members`／`invite_member`／`change_role`）。\n\n**不含 per-project 判定以外的授權結論，也不含全域角色**——前端不得自行\n推導 per-project 權限（不變量 `I-5`），它只讀本元件給的結論。\n\n**不含 `invited_by`**：`entities.md` 逐字把它列為「本輪有寫入端而無讀取端」\n的懸空契約端（`OPEN-FD19-6`），並明文要求**不自行把它加進 `MemberView`**\n——那會擴大一個已核可的回傳形狀而沒有任何 AC 要求它。",
         "properties": {
@@ -1321,6 +1582,22 @@
         "title": "Message",
         "type": "object"
       },
+      "ModuleTreeModel": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileEntryModel"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "ModuleTreeModel",
+        "type": "object"
+      },
       "OffendersView": {
         "properties": {
           "currency_ordinals": {
@@ -1452,6 +1729,22 @@
           "lens"
         ],
         "title": "PutLensBody",
+        "type": "object"
+      },
+      "ReadinessResponseModel": {
+        "properties": {
+          "diagrams": {
+            "items": {
+              "$ref": "#/components/schemas/DiagramReadinessModel"
+            },
+            "title": "Diagrams",
+            "type": "array"
+          }
+        },
+        "required": [
+          "diagrams"
+        ],
+        "title": "ReadinessResponseModel",
         "type": "object"
       },
       "RegisterRequest": {
@@ -1644,6 +1937,67 @@
         "title": "ResetDefaultsResponse",
         "type": "object"
       },
+      "RewriteResponseModel": {
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/DraftSummaryModel"
+          },
+          "rewrite": {
+            "$ref": "#/components/schemas/RewriteResultModel"
+          }
+        },
+        "required": [
+          "rewrite",
+          "draft"
+        ],
+        "title": "RewriteResponseModel",
+        "type": "object"
+      },
+      "RewriteResultModel": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "draft_id": {
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "report_id": {
+            "title": "Report Id",
+            "type": "string"
+          },
+          "rewrite_id": {
+            "title": "Rewrite Id",
+            "type": "string"
+          },
+          "rewritten_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rewritten Paths",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rewrite_id",
+          "draft_id",
+          "report_id",
+          "status",
+          "rewritten_paths",
+          "created_at"
+        ],
+        "title": "RewriteResultModel",
+        "type": "object"
+      },
       "RolePermissionRow": {
         "properties": {
           "can_edit": {
@@ -1760,6 +2114,29 @@
         "title": "SaveDiagramRequest",
         "type": "object"
       },
+      "SaveDraftResponseModel": {
+        "properties": {
+          "diagram_id": {
+            "title": "Diagram Id",
+            "type": "integer"
+          },
+          "draft_id": {
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "saved_at": {
+            "title": "Saved At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "diagram_id",
+          "draft_id",
+          "saved_at"
+        ],
+        "title": "SaveDraftResponseModel",
+        "type": "object"
+      },
       "SaveEstimateBody": {
         "properties": {
           "name": {
@@ -1773,6 +2150,148 @@
           "name"
         ],
         "title": "SaveEstimateBody",
+        "type": "object"
+      },
+      "ScanReportModel": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckItemModel"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "diagram_id": {
+            "title": "Diagram Id",
+            "type": "integer"
+          },
+          "draft_id": {
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/FindingModel"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "max_severity": {
+            "enum": [
+              "NONE",
+              "INFO",
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ],
+            "title": "Max Severity",
+            "type": "string"
+          },
+          "report_id": {
+            "title": "Report Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_id",
+          "draft_id",
+          "diagram_id",
+          "status",
+          "findings",
+          "max_severity",
+          "created_at"
+        ],
+        "title": "ScanReportModel",
+        "type": "object"
+      },
+      "ScanResponseModel": {
+        "properties": {
+          "report": {
+            "$ref": "#/components/schemas/ScanReportModel"
+          }
+        },
+        "required": [
+          "report"
+        ],
+        "title": "ScanResponseModel",
+        "type": "object"
+      },
+      "SessionSnapshotModel": {
+        "properties": {
+          "advice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advice"
+          },
+          "diagram_id": {
+            "title": "Diagram Id",
+            "type": "integer"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftSummaryModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latest_rewrite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RewriteResultModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latest_scan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanReportModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scan_advice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scan Advice"
+          }
+        },
+        "required": [
+          "diagram_id"
+        ],
+        "title": "SessionSnapshotModel",
         "type": "object"
       },
       "ShareDiagramRequest": {
@@ -1791,6 +2310,52 @@
         "title": "ShareDiagramRequest",
         "type": "object"
       },
+      "ShareIn": {
+        "properties": {
+          "recipient_user_id": {
+            "title": "Recipient User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recipient_user_id"
+        ],
+        "title": "ShareIn",
+        "type": "object"
+      },
+      "ShareOut": {
+        "properties": {
+          "already_shared": {
+            "title": "Already Shared",
+            "type": "boolean"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "integer"
+          },
+          "recipient_user_id": {
+            "title": "Recipient User Id",
+            "type": "integer"
+          },
+          "share_id": {
+            "title": "Share Id",
+            "type": "integer"
+          },
+          "shared_by_user_id": {
+            "title": "Shared By User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "share_id",
+          "project_id",
+          "recipient_user_id",
+          "shared_by_user_id",
+          "already_shared"
+        ],
+        "title": "ShareOut",
+        "type": "object"
+      },
       "ShareReplaceBody": {
         "properties": {
           "user_ids": {
@@ -1802,6 +2367,47 @@
           }
         },
         "title": "ShareReplaceBody",
+        "type": "object"
+      },
+      "ShareRowOut": {
+        "properties": {
+          "recipient_user_id": {
+            "title": "Recipient User Id",
+            "type": "integer"
+          },
+          "share_id": {
+            "title": "Share Id",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "share_id",
+          "recipient_user_id",
+          "username"
+        ],
+        "title": "ShareRowOut",
+        "type": "object"
+      },
+      "ShareUserOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username"
+        ],
+        "title": "ShareUserOut",
         "type": "object"
       },
       "StartReviewBody": {
@@ -4768,9 +5374,68 @@
         "summary": "Create Project"
       }
     },
+    "/api/hierarchy/projects/share-users": {
+      "get": {
+        "description": "分享下拉選單用的使用者。依帳號名稱排序。",
+        "operationId": "list_project_share_users_api_hierarchy_projects_share_users_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ShareUserOut"
+                  },
+                  "title": "Response List Project Share Users Api Hierarchy Projects Share Users Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "沒有編輯專案的權限"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Project Share Users"
+      }
+    },
+    "/api/hierarchy/projects/shared": {
+      "get": {
+        "description": "分享給呼叫者、且不是他建立的專案。沒有檢視權時是 403，不是空清單。",
+        "operationId": "list_shared_projects_api_hierarchy_projects_shared_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectOut"
+                  },
+                  "title": "Response List Shared Projects Api Hierarchy Projects Shared Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Shared Projects"
+      }
+    },
     "/api/hierarchy/projects/{project_id}": {
       "delete": {
-        "description": "`W6`（專案）。底下仍有系統時回 **409** 並說明剩餘數量（`BR4.4`）。",
+        "description": "刪除專案。建立者或平台管理員可刪；系統、成員與分享一併移除，架構圖只解除掛載。",
         "operationId": "delete_project_api_hierarchy_projects__project_id__delete",
         "parameters": [
           {
@@ -4807,6 +5472,213 @@
           }
         ],
         "summary": "Delete Project"
+      }
+    },
+    "/api/hierarchy/projects/{project_id}/deletion-preview": {
+      "get": {
+        "description": "刪除確認要列出的系統、成員與分享。不刪任何東西。",
+        "operationId": "project_deletion_preview_api_hierarchy_projects__project_id__deletion_preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Project Deletion Preview"
+      }
+    },
+    "/api/hierarchy/projects/{project_id}/shares": {
+      "get": {
+        "operationId": "list_project_shares_api_hierarchy_projects__project_id__shares_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ShareRowOut"
+                  },
+                  "title": "Response List Project Shares Api Hierarchy Projects  Project Id  Shares Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Project Shares"
+      },
+      "post": {
+        "description": "新分享回 201；已經分享過回 200，且不會再寫一筆稽核。",
+        "operationId": "share_project_api_hierarchy_projects__project_id__shares_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "不能分享給自己、建立者或不存在的帳號"
+          },
+          "403": {
+            "description": "沒有編輯權，或呼叫者是平台管理員"
+          },
+          "404": {
+            "description": "查不到專案"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Share Project"
+      }
+    },
+    "/api/hierarchy/projects/{project_id}/shares/{recipient_user_id}": {
+      "delete": {
+        "operationId": "revoke_share_api_hierarchy_projects__project_id__shares__recipient_user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recipient_user_id",
+            "required": true,
+            "schema": {
+              "title": "Recipient User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "沒有編輯權，或呼叫者是平台管理員"
+          },
+          "404": {
+            "description": "查不到專案或沒有這筆分享"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Share"
       }
     },
     "/api/hierarchy/projects/{project_id}/systems": {
@@ -4956,6 +5828,522 @@
           }
         ],
         "summary": "Delete System"
+      }
+    },
+    "/api/iac/advice": {
+      "post": {
+        "description": "D1 edit. Streams an explanation of the draft already produced for this diagram.",
+        "operationId": "iacAdvice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Iac Advice",
+        "tags": [
+          "iac"
+        ]
+      }
+    },
+    "/api/iac/download": {
+      "get": {
+        "description": "D1 edit. Severity does not block the zip.",
+        "operationId": "iacDownloadZip",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "diagram_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Diagram Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Iac Download",
+        "tags": [
+          "iac"
+        ]
+      }
+    },
+    "/api/iac/files": {
+      "post": {
+        "description": "D1 edit. Replaces the current draft's .tf text. Does not call a model.",
+        "operationId": "iacReplaceDraftFiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateResponseModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Iac Replace Draft Files",
+        "tags": [
+          "iac"
+        ]
+      }
+    },
+    "/api/iac/generate": {
+      "post": {
+        "description": "D1 edit. JSON by default. Accept: text/event-stream yields progress, note tokens, then the draft.",
+        "operationId": "iacGenerate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateResponseModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Iac Generate",
+        "tags": [
+          "iac"
+        ]
+      }
+    },
+    "/api/iac/readiness": {
+      "get": {
+        "description": "D1 view. Classifies visible diagrams before generate. Does not call a model.",
+        "operationId": "iacGetReadiness",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponseModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Iac Get Readiness",
+        "tags": [
+          "iac"
+        ]
+      }
+    },
+    "/api/iac/save": {
+      "post": {
+        "description": "D1 edit. Writes the current draft, both notes, and the scan for that draft. Does not call a model.",
+        "operationId": "iacSaveDraft",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveDraftResponseModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Iac Save Draft",
+        "tags": [
+          "iac"
+        ]
+      }
+    },
+    "/api/iac/scan": {
+      "post": {
+        "description": "D2 edit. diagram_id scans the saved draft. files scans uploaded .tf text and leaves the draft in place.",
+        "operationId": "iacScan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanResponseModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Iac Scan",
+        "tags": [
+          "iac"
+        ]
+      }
+    },
+    "/api/iac/scan-advice": {
+      "post": {
+        "description": "D2 edit. Streams a note about the latest scan. Does not rescan.",
+        "operationId": "iacScanAdvice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Iac Scan Advice",
+        "tags": [
+          "iac"
+        ]
+      }
+    },
+    "/api/iac/secrets/rewrite": {
+      "post": {
+        "description": "D3 edit. Omitted report_id uses the latest succeeded report.",
+        "operationId": "iacSecretsRewrite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewriteResponseModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Iac Secrets Rewrite",
+        "tags": [
+          "iac"
+        ]
+      }
+    },
+    "/api/iac/session": {
+      "get": {
+        "description": "D1 view. An empty slot is 200 with null artifact fields. A saved draft is loaded when memory is empty.",
+        "operationId": "iacGetSession",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "diagram_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Diagram Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSnapshotModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Iac Get Session",
+        "tags": [
+          "iac"
+        ]
       }
     },
     "/api/membership/projects/{project_id}/members": {
