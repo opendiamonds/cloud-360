@@ -192,6 +192,141 @@ class DecideStepTest(_Shell):
         self.assertNotIn("SLO_7D_BREACH", self.alerts(self.decide("", turn("error:X", 10) + turn("done", 30))))
 
 
+FAKE_DOCKER_CRASH = r"""#!/usr/bin/env bash
+echo "$*" >> "$DOCKER_CALLS"
+case "$1" in
+  logs) cat "$CRASH_LOG" ;;
+  inspect) cat "$CRASH_INSPECT" ;;
+esac
+"""
+
+# 2026-11-23 起後端反覆掛掉時的形狀：同一個例外在每次重啟都出現一次，訊息裡帶著連線字串。
+SECRET = "hunter2-do-not-leak"
+CRASH_TRACEBACK = (
+    "INFO:     Started server process [1]\n"
+    "Traceback (most recent call last):\n"
+    '  File "/app/main.py", line 88, in <module>\n'
+    "    init_db()\n"
+    '  File "/app/database.py", line 412, in init_db\n'
+    "    conn = engine.connect()\n"
+    '  File "/usr/local/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 3278, in connect\n'
+    "    return self._connection_cls(self)\n"
+    "sqlalchemy.exc.OperationalError: (psycopg.OperationalError) connection to "
+    f"postgresql://cloud360:{SECRET}@db:5432/cloud360 failed: Connection refused\n"
+)
+
+
+class CrashSummaryTest(_Shell):
+    """後端掛掉時 issue 要說得出原因，而且只說得出白名單內的東西（本 repo 與 issue 皆公開）。"""
+
+    def setUp(self):
+        super().setUp()
+        wf = yaml.safe_load(WATCH_WF.read_text(encoding="utf-8"))
+        self.script = _step(wf["jobs"]["scan"]["steps"], "Summarise why the backend is down (public-safe)")["run"]
+        bindir = self.tmp / "bin"
+        bindir.mkdir()
+        docker = bindir / "docker"
+        docker.write_text(FAKE_DOCKER_CRASH)
+        docker.chmod(docker.stat().st_mode | stat.S_IEXEC)
+        self.bindir = bindir
+        (self.tmp / "brain-health").mkdir()
+
+    def summarise(self, state: str, log: str = "", inspect: str = "1|false|17|") -> tuple:
+        (self.tmp / "crash.log").write_text(log, encoding="utf-8")
+        (self.tmp / "inspect").write_text(inspect + "\n", encoding="utf-8")
+        out, calls = self.tmp / "out", self.tmp / "calls"
+        out.write_text("")
+        env = dict(os.environ, PATH=f"{self.bindir}:{os.environ['PATH']}", RUNNER_TEMP=str(self.tmp),
+                   GITHUB_OUTPUT=str(out), CONTAINER_STATE=state, BACKEND_CONTAINER="cloud360-backend-1",
+                   CRASH_LOG=str(self.tmp / "crash.log"), CRASH_INSPECT=str(self.tmp / "inspect"),
+                   DOCKER_CALLS=str(calls))
+        proc = subprocess.run([BASH, "-c", self.script], env=env, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        raw = out.read_text(encoding="utf-8")
+        summary = raw.split("summary<<BRAIN_HEALTH_CRASH\n", 1)[1].split("BRAIN_HEALTH_CRASH", 1)[0] if "<<" in raw else ""
+        return summary, (calls.read_text() if calls.exists() else ""), proc.stdout + proc.stderr
+
+    def test_healthy_backend_is_not_inspected(self):
+        """
+        @purpose 健康時不讀日誌、不產生摘要，正常的每小時檢查不多做任何事
+        @given 容器狀態 running/healthy 與 running/none
+        @step 執行摘要步驟 | 摘要為空、替身 docker 沒被呼叫
+        @pass 健康路徑零副作用
+        @story US8.1
+        """
+        for state in ("running/healthy", "running/none"):
+            summary, calls, _ = self.summarise(state, CRASH_TRACEBACK)
+            self.assertEqual(summary, "", state)
+            self.assertEqual(calls, "", state)
+
+    def test_crash_loop_names_the_exception_and_where_it_was_raised(self):
+        """
+        @purpose 2026-11-23 起後端掛了 17 天、issue 只寫 restarting/unhealthy，原因至今查不到；摘要要說得出是哪個例外、在哪一行
+        @given 容器 restarting/unhealthy，日誌含 3 次相同的 OperationalError traceback，inspect 為結束碼 1、重啟 17 次
+        @step 執行摘要步驟 | 摘要列出結束碼、OOM、重啟次數
+        @step 檢視例外列 | 為 sqlalchemy.exc.OperationalError @ /app/database.py:412 init_db，次數 3
+        @pass site-packages 的堆疊不出現，最內層的 /app 位置正確
+        @story US8.1
+        """
+        summary, _, _ = self.summarise("restarting/unhealthy", CRASH_TRACEBACK * 3)
+        self.assertIn("結束碼 `1`、OOM `false`、重啟次數 `17`", summary)
+        self.assertIn("`sqlalchemy.exc.OperationalError @ /app/database.py:412 init_db`（最近 400 行內 3 次）", summary)
+        self.assertNotIn("site-packages", summary)
+
+    def test_exception_message_and_credentials_never_reach_the_summary(self):
+        """
+        @purpose issue 與 Actions log 公開可讀；例外訊息可能含連線字串與密碼，一個字都不能出去
+        @given 日誌的例外訊息含 postgresql:// 連線字串與密碼
+        @step 執行摘要步驟並收集輸出檔與 stdout／stderr | 皆不含密碼、postgresql://、Connection refused
+        @pass 只有類別名稱與位置被帶出
+        @story US8.1
+        """
+        summary, _, printed = self.summarise("exited/unhealthy", CRASH_TRACEBACK)
+        for leaked in (SECRET, "postgresql://", "Connection refused", "psycopg.OperationalError)"):
+            self.assertNotIn(leaked, summary)
+            self.assertNotIn(leaked, printed)
+
+    def test_docker_start_error_is_kept_only_when_it_passes_the_whitelist(self):
+        """
+        @purpose Docker 自己的啟動錯誤（如掛載失敗）是後端起不來的另一類原因，要帶出；但它是任意文字，不合白名單就整段丟棄
+        @given inspect 的 State.Error 分別為純掛載錯誤、含引號與等號的錯誤
+        @step 執行摘要步驟 | 前者原樣出現；後者整段不出現
+        @pass 白名單之外的字元到不了 issue
+        @story US8.1
+        """
+        ok = "error mounting /home/x/schema_rbac.sql to rootfs: not a directory"
+        summary, _, _ = self.summarise("exited/none", "", f"127|false|0|{ok}")
+        self.assertIn(f"Docker 啟動錯誤：`{ok}`", summary)
+        summary, _, _ = self.summarise("exited/none", "", '127|false|0|failed: "PASSWORD=x"')
+        self.assertNotIn("Docker 啟動錯誤", summary)
+        self.assertNotIn("PASSWORD", summary)
+
+    def test_garbage_inspect_and_no_exception_still_produce_a_summary(self):
+        """
+        @purpose 容器不存在或日誌沒有 traceback 時，步驟不得崩潰，摘要要明說「沒有可辨識的例外」而不是空白
+        @given inspect 輸出非預期內容、日誌只有一般訊息
+        @step 執行摘要步驟 | 結束碼／OOM／重啟次數皆為 ?；說明日誌沒有可辨識的例外
+        @pass 對缺資料穩健
+        @story US8.1
+        """
+        summary, _, _ = self.summarise("missing/none", "INFO: nothing here\n", "garbage")
+        self.assertIn("結束碼 `?`、OOM `?`、重啟次數 `?`", summary)
+        self.assertIn("沒有可辨識的 Python 例外", summary)
+
+    def test_only_the_three_most_recent_distinct_exceptions_are_listed(self):
+        """
+        @purpose 摘要要短：重啟迴圈中只留最近 3 種例外，新的在前，避免 issue 被舊錯誤淹沒
+        @given 日誌依序出現 AError、BError、CError、DError（各一次，無 /app 堆疊）
+        @step 執行摘要步驟 | 只列 DError、CError、BError，順序新到舊；AError 不出現
+        @pass 數量與順序正確
+        @story US8.1
+        """
+        log = "".join(f"{n}Error: boom\n" for n in "ABCD")
+        summary, _, _ = self.summarise("restarting/unhealthy", log)
+        listed = [ln for ln in summary.splitlines() if ln.startswith("  - ")]
+        self.assertEqual([ln.split("`")[1] for ln in listed], ["DError", "CError", "BError"])
+
+
 class WorkflowShapeTest(unittest.TestCase):
     def setUp(self):
         self.wf = yaml.safe_load(WATCH_WF.read_text(encoding="utf-8"))
