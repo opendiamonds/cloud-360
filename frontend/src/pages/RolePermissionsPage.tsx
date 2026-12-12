@@ -10,7 +10,7 @@ interface RolePermRow {
   can_review: boolean;
 }
 
-const PILLARS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J'] as const;
+const PILLARS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K'] as const;
 
 /** Pillar → 功能中文名 */
 const PILLAR_LABELS: Record<(typeof PILLARS)[number], string> = {
@@ -23,6 +23,7 @@ const PILLAR_LABELS: Record<(typeof PILLARS)[number], string> = {
   G: '安全與合規',
   H: 'MCP 與 Skill',
   J: '身分與權限',
+  K: '專案管理',
 };
 
 /** Story → 功能短名（欄位標題） */
@@ -56,6 +57,7 @@ const STORY_LABELS: Record<string, string> = {
   /** Pillar J 細項 UI 僅這兩項（不含 J1 登入） */
   J3a: '使用者設定',
   J3b: '細項設定',
+  K2: '專案管理',
 };
 
 /** Story → hover 功能描述（含 story id 供對照） */
@@ -89,6 +91,7 @@ const STORY_DESCRIPTIONS: Record<string, string> = {
   H3: 'MCP／Skill 生命週期（H3）。',
   J3a: '使用者帳號與角色核准（J3a）。',
   J3b: '角色細項權限矩陣設定（J3b）。',
+  K2: '我的專案與共享專案（K2）。檢視可以進入；編輯可以建立、修改與分享。預設勾選是先前提的角色配置，管理員可改。還原設計預設會回到那組。',
 };
 
 function storyTitle(story: string): string {
@@ -101,6 +104,12 @@ function storyDescription(story: string): string {
 
 /** Pillar J 在矩陣 UI 只顯示的 story */
 const J_MATRIX_STORIES = new Set(['J3a', 'J3b']);
+/** 專案管理只露出 K2。建立、修改與分享都看編輯，不另開審核。 */
+const K_MATRIX_STORIES = new Set(['K2']);
+const K2_ACTION_LABELS = [
+  ['can_view', '檢視'],
+  ['can_edit', '編輯'],
+] as const;
 
 
 /** A1／A2／A4 合併為同一欄（架構圖生成） */
@@ -169,9 +178,11 @@ export const RolePermissionsPage: React.FC = () => {
       setRoles(meta.roles || []);
       // Pillar J：矩陣只編 J3a／J3b（使用者設定／細項設定），不含 J1 登入
       setStories(
-        (meta.stories || []).filter(
-          (s: string) => !s.startsWith('J') || J_MATRIX_STORIES.has(s)
-        )
+        (meta.stories || []).filter((s: string) => {
+          if (s.startsWith('J')) return J_MATRIX_STORIES.has(s);
+          if (s.startsWith('K')) return K_MATRIX_STORIES.has(s);
+          return true;
+        })
       );
       setRows(matrix);
       setDirty({});
@@ -364,7 +375,7 @@ export const RolePermissionsPage: React.FC = () => {
         <div className="flex flex-col gap-2">
           <h1 className="text-3xl font-black tracking-tight text-white">角色細項權限</h1>
           <p className="text-slate-400 text-sm font-medium">
-            設定各角色對 User Story 的檢視／編輯／審核（J3b）。變更儲存後即時生效。矩陣可用滾輪上下／左右捲動。
+            設定各角色的檢視／編輯／審核。專案管理的預設勾選可再調整，儲存後即時生效。還原設計預設會回到先前提的配置。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -460,7 +471,7 @@ export const RolePermissionsPage: React.FC = () => {
                           className={`px-2 py-2 text-center ${isDirty ? 'bg-blue-500/10' : ''}`}
                         >
                           <div className="inline-flex flex-col gap-1 items-start text-[10px] font-bold text-slate-400">
-                            {ACTION_LABELS.map(([field, label]) => {
+                            {(story === 'K2' ? K2_ACTION_LABELS : ACTION_LABELS).map(([field, label]) => {
                               const checked = cell[field];
                               return (
                               <label

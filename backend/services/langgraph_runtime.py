@@ -21,7 +21,7 @@ DEFAULT_OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
 #: HTTP statuses worth retrying when a caller grants a retry budget. 4xx other
 #: than 408/429 are request errors: retrying them only repeats the bill.
 _RETRYABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
-DEFAULT_OPENROUTER_MODEL = "google/gemini-3.7-flash"
+DEFAULT_OPENROUTER_MODEL = "google/gemini-3.8-flash"
 DEFAULT_TIMEOUT_SECONDS = 60.0
 OPENROUTER_API_KEY_ENV = "OPENROUTER_API_KEY"
 
