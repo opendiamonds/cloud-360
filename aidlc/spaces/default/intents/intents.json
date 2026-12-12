@@ -69,6 +69,14 @@
     "status": "in-flight"
   },
   {
+    "uuid": "01a1e69f-2120-71b9-bb53-3148eff2dbec",
+    "slug": "brain-create-diagram",
+    "dirName": "261116-brain-create-diagram",
+    "scope": "bugfix",
+    "status": "complete",
+    "request": "1a262542"
+  },
+  {
     "uuid": "01a20397-3ee5-7e63-9e0d-72e4fb786f26",
     "slug": "brain-routing-followup",
     "dirName": "261122-brain-routing-followup",
