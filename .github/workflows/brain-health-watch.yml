@@ -30,7 +30,8 @@ name: Brain health watch
 # 公開 log 的紀律
 # ---------------------------------------------------------------------------
 # 本 repo 為 public、Actions log 與 issue 都公開可讀。日誌只寫到 RUNNER_TEMP，
-# 從不 echo；對外只輸出計數、錯誤類別與門檻。後端日誌本身已經過欄位白名單
+# 從不 echo；對外只輸出計數、錯誤類別與門檻，以及後端掛掉時的例外**類別名稱**與
+# /app 下的檔案:行號（訊息本身不取，見「Summarise why the backend is down」）。後端日誌本身已經過欄位白名單
 # （brain_gateway._log、intent_routing 的 RoutingObservation），不含對話內容。
 #
 # ---------------------------------------------------------------------------
@@ -87,6 +88,66 @@ jobs:
           state="$(docker inspect -f '{{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${BACKEND_CONTAINER}" 2>/dev/null || echo missing/none)"
           echo "container_state=${state}" >> "$GITHUB_OUTPUT"
           echo "backend container: ${state}"
+
+      # 後端掛掉時，issue 只說得出 `restarting/unhealthy`，說不出為什麼。2026-11-23
+      # 起後端反覆掛了 17 天，原因至今查不到：本 workflow 不印日誌，而重新部署重建
+      # 容器之後，舊容器的日誌也跟著消失。這一步只在後端不健康時執行，從日誌與
+      # docker inspect 抽出**可公開**的摘要：結束碼、OOM、重啟次數、Docker 自己的
+      # 啟動錯誤、Python 例外的**類別名稱**與它在 /app 下最內層的檔案:行號:函式。
+      # 例外訊息本身一律不取（可能含連線字串或憑證）；每個欄位都先過字元白名單，
+      # 不合格的整段丟棄而不是截斷，所以白名單之外的任何東西都到不了公開的 issue。
+      - name: Summarise why the backend is down (public-safe)
+        id: crash
+        env:
+          CONTAINER_STATE: ${{ steps.collect.outputs.container_state }}
+        run: |
+          set -uo pipefail
+          case "${CONTAINER_STATE}" in
+            running/healthy|running/none) echo "summary=" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          tail_log="${RUNNER_TEMP}/brain-health/crash-tail.log"
+          docker logs "${BACKEND_CONTAINER}" --tail 400 > "${tail_log}" 2>&1 || true
+          inspect="$(docker inspect -f '{{.State.ExitCode}}|{{.State.OOMKilled}}|{{.RestartCount}}|{{.State.Error}}' "${BACKEND_CONTAINER}" 2>/dev/null || echo '||missing|')"
+          IFS='|' read -r exit_code oom restarts docker_err <<< "${inspect}"
+          # 白名單：只有數字／true／false；Docker 錯誤只留英數、底線、空白與 /.:-，否則丟棄。
+          [[ "${exit_code}" =~ ^-?[0-9]+$ ]] || exit_code="?"
+          [[ "${oom}" =~ ^(true|false)$ ]] || oom="?"
+          [[ "${restarts}" =~ ^[0-9]+$ ]] || restarts="?"
+          # 正規式放變數：直接寫在 [[ =~ ]] 裡的 `\ ` 會被 bash 當成引號處理，括號內的空白比對失效。
+          # 長度另外判：BSD regex 的重複上限是 255，`{1,300}` 在 macOS 上會讓整條正規式失效。
+          err_re='^[A-Za-z0-9_ /.:-]+$'
+          if [ "${#docker_err}" -le 300 ] && [[ "${docker_err}" =~ ${err_re} ]]; then :; else docker_err=""; fi
+
+          # 例外類別與最內層的 /app 堆疊位置。awk 只輸出通過正規式的片段，例外訊息
+          # （冒號之後）從不寫出。同一組合只列一次，附出現次數，取最近出現的 3 組（新的在前）。
+          exceptions="$(awk '
+            match($0, /^  File "\/app\/[A-Za-z0-9_.\/-]+\.py", line [0-9]+, in [A-Za-z0-9_<>]+$/) {
+              split($0, a, "\""); n = $0; sub(/.*, line /, "", n); split(n, b, ", in ");
+              frame = a[2] ":" b[1] " " b[2]; next
+            }
+            /^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Timeout|Interrupt)(:|$)/ {
+              name = $0; sub(/:.*/, "", name)
+              key = name (frame != "" ? " @ " frame : "")
+              if (!(key in seen)) order[++k] = key
+              seen[key]++; last[key] = NR; frame = ""
+            }
+            END {
+              for (i = 1; i <= k; i++) printf "%d\t%d\t%s\n", last[order[i]], seen[order[i]], order[i]
+            }' "${tail_log}" 2>/dev/null | sort -rn | awk 'NR <= 3' | cut -f2- \
+            | awk -F'\t' '{ printf "  - `%s`（最近 400 行內 %d 次）\n", $2, $1 }')"
+
+          {
+            echo "summary<<BRAIN_HEALTH_CRASH"
+            echo "- 結束碼 \`${exit_code}\`、OOM \`${oom}\`、重啟次數 \`${restarts}\`"
+            [ -n "${docker_err}" ] && echo "- Docker 啟動錯誤：\`${docker_err}\`"
+            if [ -n "${exceptions}" ]; then
+              echo "- 日誌中的例外（只列類別與位置，不含訊息）："
+              printf '%s\n' "${exceptions}"
+            else
+              echo "- 日誌最後 400 行沒有可辨識的 Python 例外"
+            fi
+            echo "BRAIN_HEALTH_CRASH"
+          } >> "$GITHUB_OUTPUT"
 
       # 判斷邏輯只有這一步，backend/tests/test_brain_health_watch.py 把它抽出來，
       # 以假日誌實際執行（突變驗證見 observability-setup 的 alarms.md）。
@@ -178,13 +239,14 @@ jobs:
           details: |
             過去 1 小時（計數，不含任何對話內容）：
             - 後端容器：`${{ steps.collect.outputs.container_state }}`
+            ${{ steps.crash.outputs.summary }}
             - 對話輪次 ${{ steps.decide.outputs.turns }}，錯誤結束 ${{ steps.decide.outputs.turn_err }}（門檻：> 5% 且 ≥ 2）
             - 路由 ${{ steps.decide.outputs.routed }} 次；LlmUnavailable ${{ steps.decide.outputs.llm_down }}（> 5% 且 ≥ 2）；MalformedRouting ${{ steps.decide.outputs.malformed }}（≥ 1）
             - 記憶降級 ${{ steps.decide.outputs.mem_degraded }} 輪（≥ 3）；prompt_guard 命中 ${{ steps.decide.outputs.guard }}（≥ 5）
             - 7 天可用性 ${{ steps.decide.outputs.avail_7d }}（SLO ≥ 99%，樣本 ${{ steps.decide.outputs.turns_7d }} 輪，至少 50 輪才判）
           runbook: |
             **處置**（詳見 `aidlc/spaces/default/intents/260920-orchestration-brain/operation/observability-setup/alarms.md`）：
-            1. `BACKEND_DOWN`：在 `192.168.10.10` 執行 `docker compose -f deploy/docker-compose.deploy.yml ps` 與 `logs --tail=80 backend`。
+            1. `BACKEND_DOWN`：先看上方的例外摘要（類別與 /app 位置）；要看完整訊息，在 `192.168.10.10` 執行 `docker compose -f deploy/docker-compose.deploy.yml ps` 與 `logs --tail=80 backend`。重新部署會重建容器、舊日誌隨之消失，要看原因必須在重新部署**之前**看。
             2. `LLM_UNAVAILABLE`／`MALFORMED_ROUTING`：查 `log-queries.md` 的 Q2，對照 OpenRouter 狀態與 `BRAIN_ROUTER_MODEL`（ADR-0024）。
             3. `TURN_ERRORS`／`SLO_7D_BREACH`：查 Q1 依 `outcome=error:<code>` 分組。
             4. `MEMORY_DEGRADED`：查 memory 服務與 `memory_breaker_open`。
