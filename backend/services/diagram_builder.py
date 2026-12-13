@@ -53,40 +53,201 @@ GROUP_STYLES = {
         "spacingLeft=30;fontColor=#147EBA;dashed=0;"
     ),
     "gcp_cloud": (
-        "shape=mxgraph.aws4.group;strokeColor=#4285F4;fillColor=none;verticalAlign=top;align=left;"
-        "spacingLeft=30;fontColor=#4285F4;dashed=0;"
+        "shape=rect;strokeColor=none;strokeWidth=2;shadow=0;gradientColor=none;"
+        "fontColor=#757575;align=left;html=1;fontStyle=0;spacingTop=3;fillColor=#F6F6F6;"
+        "verticalAlign=top;fontSize=10;spacingLeft=10;spacing=0;"
+    ),
+    "gcp_region": (
+        "shape=rect;strokeColor=none;strokeWidth=2;shadow=0;gradientColor=none;"
+        "fontColor=#757575;align=left;html=1;fontStyle=0;spacingTop=3;fillColor=#ECEFF1;"
+        "verticalAlign=top;fontSize=10;spacingLeft=10;spacing=0;"
+    ),
+    "gcp_zone": (
+        "shape=rect;strokeColor=none;strokeWidth=2;shadow=0;gradientColor=none;"
+        "fontColor=#757575;align=left;html=1;fontStyle=0;spacingTop=3;fillColor=#FFF3E0;"
+        "verticalAlign=top;fontSize=10;spacingLeft=10;spacing=0;"
     ),
     "gcp_vpc": (
-        "shape=mxgraph.aws4.group;strokeColor=#34A853;fillColor=none;verticalAlign=top;align=left;"
-        "spacingLeft=30;fontColor=#34A853;dashed=0;"
+        "shape=rect;strokeColor=none;strokeWidth=2;shadow=0;gradientColor=none;"
+        "fontColor=#757575;align=left;html=1;fontStyle=0;spacingTop=3;fillColor=#E3F2FD;"
+        "verticalAlign=top;fontSize=10;spacingLeft=10;spacing=0;"
     ),
     "gcp_subnet": (
-        "shape=mxgraph.aws4.group;strokeColor=#FBBC05;fillColor=#FFFDF0;verticalAlign=top;align=left;"
-        "spacingLeft=30;fontColor=#FBBC05;dashed=0;"
+        "shape=rect;strokeColor=none;strokeWidth=2;shadow=0;gradientColor=none;"
+        "fontColor=#757575;align=left;html=1;fontStyle=0;spacingTop=3;fillColor=#EDE7F6;"
+        "verticalAlign=top;fontSize=10;spacingLeft=10;spacing=0;"
     ),
+    "gcp_firewall": (
+        "shape=rect;strokeColor=none;strokeWidth=2;shadow=0;gradientColor=none;"
+        "fontColor=#757575;align=left;html=1;fontStyle=0;spacingTop=3;fillColor=#FBE9E7;"
+        "verticalAlign=top;fontSize=10;spacingLeft=10;spacing=0;"
+    ),
+    "gcp_instance_group": (
+        "shape=rect;strokeColor=none;strokeWidth=2;shadow=0;gradientColor=none;"
+        "fontColor=#757575;align=left;html=1;fontStyle=0;spacingTop=3;fillColor=#F9FBE7;"
+        "verticalAlign=top;fontSize=10;spacingLeft=10;spacing=0;"
+    ),
+    "gcp_k8s_cluster": (
+        "shape=rect;strokeColor=none;strokeWidth=2;shadow=0;gradientColor=none;"
+        "fontColor=#757575;align=left;html=1;fontStyle=0;spacingTop=3;fillColor=#FCE4EC;"
+        "verticalAlign=top;fontSize=10;spacingLeft=10;spacing=0;"
+    ),
+    "gcp_pod": (
+        "shape=rect;strokeColor=none;strokeWidth=2;shadow=0;gradientColor=none;"
+        "fontColor=#757575;align=left;html=1;fontStyle=0;spacingTop=3;fillColor=#E8F5E9;"
+        "verticalAlign=top;fontSize=10;spacingLeft=10;spacing=0;"
+    ),
+    "gcp_account": (
+        "shape=rect;strokeColor=none;strokeWidth=2;shadow=0;gradientColor=none;"
+        "fontColor=#757575;align=left;html=1;fontStyle=0;spacingTop=3;fillColor=#E8EAF6;"
+        "verticalAlign=top;fontSize=10;spacingLeft=10;spacing=0;"
+    ),
+    # ---------------- Azure Template 標準樣式 ----------------
     "azure_cloud": (
-        "shape=mxgraph.aws4.group;strokeColor=#0078D4;fillColor=none;verticalAlign=top;align=left;"
-        "spacingLeft=30;fontColor=#0078D4;dashed=0;"
+        "rounded=0;whiteSpace=wrap;html=1;fillColor=none;dashed=1;"
+        "strokeColor=light-dark(#5ea1ee, #ededed);dashPattern=8 8;verticalAlign=top;"
+        "fontColor=#757575;fontSize=12;align=left;spacingLeft=10;spacingTop=4;"
     ),
     "azure_vnet": (
-        "shape=mxgraph.aws4.group;strokeColor=#5C2D91;fillColor=none;verticalAlign=top;align=left;"
-        "spacingLeft=30;fontColor=#5C2D91;dashed=0;"
+        "rounded=0;whiteSpace=wrap;html=1;fillColor=none;dashed=1;"
+        "strokeColor=light-dark(#a1a1a1, #ededed);dashPattern=8 8;verticalAlign=top;"
+        "fontColor=#757575;fontSize=11;align=left;spacingLeft=10;spacingTop=4;"
     ),
-    "azure_resource_group": (
-        "shape=mxgraph.aws4.group;strokeColor=#008272;fillColor=none;verticalAlign=top;align=left;"
-        "spacingLeft=30;fontColor=#008272;dashed=0;"
+    "azure_az": (
+        "shape=rect;strokeColor=#6c8ebf;fontColor=default;align=center;html=1;"
+        "fillColor=#dae8fc;verticalAlign=top;fontSize=12;fontFamily=Helvetica;"
+        "labelPosition=center;verticalLabelPosition=middle;container=0;rounded=1;"
+        "dashed=1;dashPattern=8 8;"
     ),
     "azure_subnet": (
-        "shape=mxgraph.aws4.group;strokeColor=#00BCF2;fillColor=#F0F9FE;verticalAlign=top;align=left;"
-        "spacingLeft=30;fontColor=#00BCF2;dashed=0;"
+        "shape=rect;strokeColor=light-dark(#a1a1a1, #ededed);fontColor=light-dark(#787878, #ededed);"
+        "align=left;html=1;fillColor=none;verticalAlign=top;fontSize=11;fontFamily=Helvetica;"
+        "rounded=0;dashed=1;spacingLeft=3;"
+    ),
+    "azure_resource_group": (
+        "rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=light-dark(#6e6e6e, #ededed);"
+        "verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;"
     ),
 }
 
 
+def normalize_group_type(g: dict[str, Any], provider: str = "AWS") -> str:
+    """正規化群組類型或依據名稱/ID 進行啟發式推導，確保套用正確的模板色彩與圖示樣式。"""
+    raw_type = str(g.get("type") or "").strip().lower().replace("-", "_").replace(" ", "_")
+    name = str(g.get("name") or "").strip().lower()
+    gid = str(g.get("id") or "").strip().lower()
+    prov = (provider or "AWS").upper()
+
+    if raw_type in GROUP_STYLES:
+        return raw_type
+
+    type_aliases: dict[str, str] = {
+        # AWS
+        "cloud": "aws_cloud" if prov == "AWS" else ("gcp_cloud" if prov == "GCP" else "azure_cloud"),
+        "aws": "aws_cloud",
+        "aws_cloud": "aws_cloud",
+        "region": "gcp_region" if prov == "GCP" else "aws_cloud",
+        "vpc": "gcp_vpc" if prov == "GCP" else "vpc",
+        "az": "azure_az" if prov == "AZURE" else "az",
+        "availability_zone": "azure_az" if prov == "AZURE" else "az",
+        "zone": "gcp_zone" if prov == "GCP" else ("azure_az" if prov == "AZURE" else "az"),
+        "public": "public_subnet",
+        "public_subnet": "public_subnet",
+        "private": "private_subnet",
+        "private_subnet": "private_subnet",
+        "db_subnet": "private_subnet",
+        "app_subnet": "gcp_subnet" if prov == "GCP" else ("azure_subnet" if prov == "AZURE" else "private_subnet"),
+        "data_subnet": "gcp_subnet" if prov == "GCP" else ("azure_subnet" if prov == "AZURE" else "private_subnet"),
+        "compute_subnet": "private_subnet",
+        "database_subnet": "private_subnet",
+        "subnet": "gcp_subnet" if prov == "GCP" else ("azure_subnet" if prov == "AZURE" else "private_subnet"),
+        # GCP
+        "gcp": "gcp_cloud",
+        "gcp_cloud": "gcp_cloud",
+        "gcp_region": "gcp_region",
+        "gcp_zone": "gcp_zone",
+        "gcp_vpc": "gcp_vpc",
+        "gcp_subnet": "gcp_subnet",
+        "gcp_firewall": "gcp_firewall",
+        "gcp_instance_group": "gcp_instance_group",
+        "mig": "gcp_instance_group",
+        "gcp_k8s_cluster": "gcp_k8s_cluster",
+        "gke": "gcp_k8s_cluster",
+        "gcp_pod": "gcp_pod",
+        "gcp_account": "gcp_account",
+        # Azure
+        "azure": "azure_cloud",
+        "azure_cloud": "azure_cloud",
+        "azure_vnet": "azure_vnet",
+        "vnet": "azure_vnet",
+        "azure_az": "azure_az",
+        "azure_subnet": "azure_subnet",
+        "azure_resource_group": "azure_resource_group",
+        "resource_group": "azure_resource_group",
+        "rg": "azure_resource_group",
+    }
+
+    if raw_type in type_aliases:
+        return type_aliases[raw_type]
+
+    search_text = f"{raw_type} {name} {gid}".lower()
+
+    if prov == "GCP":
+        if "firewall" in search_text:
+            return "gcp_firewall"
+        if any(k in search_text for k in ("instance_group", "instance group", "mig")):
+            return "gcp_instance_group"
+        if any(k in search_text for k in ("k8s", "gke", "cluster")):
+            return "gcp_k8s_cluster"
+        if "pod" in search_text:
+            return "gcp_pod"
+        if any(k in search_text for k in ("account", "project")):
+            return "gcp_account"
+        if "subnet" in search_text:
+            return "gcp_subnet"
+        if "zone" in search_text or re.search(r"\bzone\b", search_text):
+            return "gcp_zone"
+        if "region" in search_text:
+            return "gcp_region"
+        if any(k in search_text for k in ("vpc", "network")):
+            return "gcp_vpc"
+        if any(k in search_text for k in ("cloud", "gcp", "google")):
+            return "gcp_cloud"
+        return "gcp_vpc"
+
+    elif prov == "AZURE":
+        if any(k in search_text for k in ("cloud", "azure", "microsoft")):
+            return "azure_cloud"
+        if any(k in search_text for k in ("resource_group", "resource group", "rg", "storage tier", "management tier")):
+            return "azure_resource_group"
+        if any(k in search_text for k in ("vnet", "virtual network", "application tier")):
+            return "azure_vnet"
+        if any(k in search_text for k in ("availability zone", "availability_zone")) or re.search(r"\baz\d*\b", search_text):
+            return "azure_az"
+        if any(k in search_text for k in ("subnet", "tier", "pipeline")):
+            return "azure_subnet"
+        return "azure_vnet"
+
+    else:  # AWS / Default
+        if "public" in search_text:
+            return "public_subnet"
+        if any(k in search_text for k in ("private", "db", "database", "data", "app", "compute", "backend")):
+            return "private_subnet"
+        if "subnet" in search_text:
+            return "public_subnet" if "pub" in search_text else "private_subnet"
+        if any(k in search_text for k in ("availability", "zone")) or re.search(r"\baz\d*\b", search_text):
+            return "az"
+        if "vpc" in search_text:
+            return "vpc"
+        if any(k in search_text for k in ("cloud", "aws", "region")):
+            return "aws_cloud"
+        return "vpc"
+
+
 def is_inside(child: dict[str, Any], parent: dict[str, Any]) -> bool:
-    """判斷 child 的邊界盒是否完全落在 parent 內（節點預設 80x80）。"""
-    cw = child.get("width", 80)
-    ch = child.get("height", 80)
+    """判斷 child 的邊界盒是否完全落在 parent 內（節點預設 40x40）。"""
+    cw = child.get("width", 40)
+    ch = child.get("height", 40)
     return (
         child["x"] >= parent["x"]
         and child["y"] >= parent["y"]
@@ -134,16 +295,16 @@ _LABEL_GAP = 4.0
 # 節點與 group 排版
 _NODE_W = 80
 _NODE_H = 80
-_NODE_GAP_X = 48
-_NODE_GAP_Y = 36
-_GROUP_PAD_X = 28
-_GROUP_PAD_TOP = 52  # AWS／雲 group 標題列
-_GROUP_PAD_BOTTOM = 20
+_NODE_GAP_X = 28
+_NODE_GAP_Y = 20
+_GROUP_PAD_X = 16
+_GROUP_PAD_TOP = 44  # AWS／雲 group 標題列
+_GROUP_PAD_BOTTOM = 12
 _LABEL_RESERVE = _LABEL_GAP + _LABEL_HEIGHT  # icon 下方文字保留高度
-_LABEL_SEP = 16  # 相鄰標籤之間的最小間隙
-_SIBLING_GAP = 48  # 同層 sibling group 間距（避免填色遮住隔壁圖示／文字）
+_LABEL_SEP = 8  # 相鄰標籤之間的最小間隙
+_SIBLING_GAP = 32  # 同層 sibling group 間距（避免填色遮住隔壁圖示／文字）
 _ROW_Y_TOL = 80  # 判斷同列 sibling 的 Y 容差
-_CONTENT_INSET = 8  # 標籤相對 layer 邊的內縮
+_CONTENT_INSET = 4  # 標籤相對 layer 邊的內縮
 
 
 def _node_footprint_h() -> float:
@@ -210,6 +371,21 @@ def _smallest_covering_group(
     return None
 
 
+# 邊界與全域服務清單（不可被自動歸類入內部 Subnet/VPC/AZ/VNet/Cloud 容器，避免 parent 被設為內部容器，永遠保持於最外層 Canvas）
+_BOUNDARY_EXTERNAL_SERVICES = {
+    "user", "client", "client apps", "admin", "web", "app", "external client", "mobile app",
+    "cloud dns", "route 53", "azure dns", "dns",
+    "cloud armor", "waf", "web application firewall", "azure waf", "cloudfront", "azure front door", "front door", "apigee",
+    "iam", "secret manager", "secrets manager", "key vault", "azure key vault", "kms", "cloud kms",
+    "cloud storage", "s3", "blob storage", "azure blob storage", "azure files", "files", "google cloud observability", "cloudwatch",
+    "cloud nat", "nat gateway", "azure nat gateway", "cloud monitoring", "cloud monitoring alerting", "monitoring"
+}
+
+def _is_boundary_node(node: dict[str, Any]) -> bool:
+    name = _normalise_icon_name(node.get("name") or node.get("label") or "")
+    return any(b in name for b in _BOUNDARY_EXTERNAL_SERVICES)
+
+
 def _assign_nodes_to_groups(
     groups: list[dict[str, Any]], nodes: list[dict[str, Any]]
 ) -> None:
@@ -217,6 +393,9 @@ def _assign_nodes_to_groups(
     for node in nodes:
         node["width"] = _NODE_W
         node["height"] = _NODE_H
+        if _is_boundary_node(node):
+            node["_layout_gid"] = None
+            continue
         cx = float(node["x"]) + _NODE_W / 2.0
         cy = float(node["y"]) + _NODE_H / 2.0
         best = _smallest_covering_group(groups, cx, cy)
@@ -431,11 +610,16 @@ def _groups_bbox_overlap(
 def _cluster_sibling_rows(
     siblings: list[dict[str, Any]], y_tol: float = _ROW_Y_TOL
 ) -> list[list[dict[str, Any]]]:
-    """
-    分列規則：
-    - Y 接近且與列內任一框「幾何不重疊」才可並排
-    - 若與列內已有框重疊（常見：上下疊的 subnet），強制換行，避免互遮
-    """
+    is_zone = any(
+        g.get("type") in ("az", "gcp_zone", "azure_az")
+        or "zone" in g.get("name", "").lower()
+        or "availability" in g.get("name", "").lower()
+        for g in siblings
+    )
+    if is_zone:
+        ordered = sorted(siblings, key=lambda g: float(g["x"]))
+        return [ordered]
+
     ordered = sorted(siblings, key=lambda g: (float(g["y"]), float(g["x"])))
     rows: list[list[dict[str, Any]]] = []
     for g in ordered:
@@ -1495,14 +1679,46 @@ _SERVICE_ABBREVIATIONS = {
     "ecs": "elastic container service",
     "eks": "elastic kubernetes service",
     "elb": "elastic load balancing",
+    "alb": "application load balancer",
+    "nlb": "network load balancer",
+    "application load balancer": "application load balancer",
+    "network load balancer": "network load balancer",
+    "cloudwatch alarm": "cloudwatch",
+    "cloudwatch alarms": "cloudwatch",
     "iam": "identity and access management",
     "kms": "key management service",
+    "cloud kms": "key management service",
     "msk": "managed streaming for apache kafka",
     "s3": "simple storage service",
     "ses": "simple email service",
     "sns": "simple notification service",
     "sqs": "simple queue service",
     "vpc": "virtual private cloud",
+    "cloud monitoring alerting": "cloud monitoring",
+    "monitoring alerting": "cloud monitoring",
+    "google cloud observability": "cloud monitoring",
+    "observability": "cloud monitoring",
+    "compute engine managed instance group": "compute engine",
+    "managed instance group": "compute engine",
+    "mig": "compute engine",
+    "web application firewall": "waf",
+    "azure web application firewall": "waf",
+    "azure dns": "dns",
+    "azure front door": "front door",
+    "azure nat gateway": "nat gateway",
+    "azure sql database": "sql database",
+    "azure monitor alerts": "azure monitor",
+    "monitor alerts": "azure monitor",
+    "alerts": "azure monitor",
+    "recovery services vault": "recovery services vaults",
+    "azure backup recovery services vault": "recovery services vaults",
+    "backup recovery services vault": "recovery services vaults",
+    "azure blob storage": "storage accounts",
+    "blob storage": "storage accounts",
+    "virtual machine scale sets": "virtual machine scale sets",
+    "vmss": "virtual machine scale sets",
+    "application gateway waf v2": "application gateway",
+    "application gateway waf": "application gateway",
 }
 
 
@@ -1583,22 +1799,91 @@ def _svg_from_entry(entry: dict[str, Any]) -> str | None:
     return None
 
 
+def _normalise_icon_name(text: str) -> str:
+    """比對與 n8n 查詢用的正規化形式。
+
+    移除括號 (PRIMARY)、中括號、+後綴、.svg 後綴，
+    並將 `for postgresql` / `for mysql` 等 DB 引擎描述去除，
+    去除前綴廠商 (aws/google/azure/microsoft)，
+    若出現 `external cloud load balancing` 亦可正規化出乾淨關鍵字。
+    """
+    text = re.sub(r"\(.*?\)", "", text, flags=re.DOTALL)
+    text = re.sub(r"\[.*?\]", "", text, flags=re.DOTALL)
+    text = text.split("+")[0].strip()
+    text = re.sub(r"\.svg$", "", text, flags=re.IGNORECASE).strip()
+    # 清除 for postgresql / for mysql / for mariadb / for sql server / for redis 等後綴
+    text = re.sub(r"\s+for\s+(postgresql|postgres|mysql|mariadb|sqlserver|sql\s+server|redis)\b", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"[^a-zA-Z0-9]+", " ", text).lower().strip()
+    # 清除 waf_v2, v2 等版本修飾標記
+    text = re.sub(r"\s+waf\s+v?2\b", " waf", text)
+    text = re.sub(r"\s+v?2$", "", text)
+    text = re.sub(r"^(aws|amazon|google|azure|microsoft)\s+", "", text)
+    # 若剩餘名稱為 external/internal load balancing，處理為 cloud load balancing 或 load balancing
+    if text.startswith("external ") or text.startswith("internal "):
+        text = text.split(" ", 1)[1]
+    return re.sub(r"\s+", " ", text).strip()
+
+
+import html
+import sys
+
+_ICON_CACHE: dict[tuple[str, str], str] = {}
+
+
+def generate_fallback_svg(service_name: str) -> str:
+    """
+    依據 FallbackSvgSpec 產生標準 40x40 灰底文字 SVG。
+    文字截取前 4 碼英數字並轉換為大寫居中，特殊字元進行 XML 轉義。
+    """
+    clean_name = re.sub(r"[^a-zA-Z0-9]", "", service_name or "")
+    if not clean_name:
+        clean_name = (service_name or "").strip()
+    display_text = clean_name[:4].upper() if clean_name else "ICON"
+    escaped_text = html.escape(display_text)
+
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40">'
+        f'<rect width="40" height="40" rx="4" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>'
+        f'<text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" '
+        f'fill="#475569" font-family="sans-serif" font-size="10" font-weight="bold">{escaped_text}</text></svg>'
+    )
+
+
 async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
     """
     向 n8n webhook 取得服務 SVG。
-    若未設定 N8N_WEBHOOK_URL 或請求失敗，回傳灰底文字 fallback SVG。
+    支援 provider="compound" 混合雲上行契約。
+    使用 _normalise_icon_name 去除所有括號與加號後綴並進行正規化。
+    若未設定 N8N_WEBHOOK_URL 或請求失敗，回傳灰底文字 fallback SVG（若 provider="compound" 採用 40x40 規格）。
+    具備記憶體快取避免重複查詢。
     """
+    cache_key = (service_name.strip(), (provider or "").strip().lower())
+    # 記憶體快取以降低外部 HTTP 請求頻率
+    if cache_key in _ICON_CACHE and not os.environ.get("DISABLE_ICON_CACHE"):
+        return _ICON_CACHE[cache_key]
+
+    search_name = _normalise_icon_name(service_name)
+    if not search_name:
+        search_name = service_name.strip()
+    logger.info("呼叫 n8n 圖示服務: service=%s, search_name=%s, provider=%s", service_name, search_name, provider)
+
     webhook_url = os.environ.get("N8N_WEBHOOK_URL")
     n8n_user = os.environ.get("N8N_USER")
     n8n_password = os.environ.get("N8N_PASSWORD")
-    fallback_svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
-        f'<rect width="100" height="100" fill="#cccccc"/>'
-        f'<text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" '
-        f'fill="black" font-size="14">{service_name}</text></svg>'
-    )
+
+    is_compound = (provider or "").lower() == "compound"
+    if is_compound:
+        fallback_svg = generate_fallback_svg(service_name)
+    else:
+        fallback_svg = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+            f'<rect width="100" height="100" fill="#cccccc"/>'
+            f'<text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" '
+            f'fill="black" font-size="14">{service_name}</text></svg>'
+        )
 
     if not webhook_url:
+        _ICON_CACHE[cache_key] = fallback_svg
         return fallback_svg
 
     auth = None
@@ -1609,30 +1894,30 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
         async with httpx.AsyncClient() as client:
             response = await client.post(
                 webhook_url,
-                json={"service": service_name, "provider": provider},
+                json={"service": search_name, "provider": provider},
                 auth=auth,
                 timeout=5.0
             )
             if response.status_code != 200:
-                # 這條路徑原本靜默 return，是最難查的一種降級：服務照常回圖，
-                # 只是每個 icon 都變灰底，沒有任何地方說得出為什麼。
                 logger.warning(
                     "n8n 取得 %s 圖示（供應商：%s）回應 HTTP %s，改用灰底佔位圖",
                     service_name,
                     provider,
                     response.status_code,
                 )
+                _ICON_CACHE[cache_key] = fallback_svg
                 return fallback_svg
 
             content = response.text.strip()
             if content.startswith("<svg"):
+                _ICON_CACHE[cache_key] = content
                 return content
 
             try:
                 data = response.json()
 
                 if isinstance(data, list):
-                    entry = _select_icon_entry(data, service_name)
+                    entry = _select_icon_entry(data, search_name)
                     if entry is None:
                         logger.warning(
                             "n8n 目錄（%d 項）查無 %s（供應商：%s）的圖示，改用灰底佔位圖",
@@ -1640,25 +1925,30 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
                             service_name,
                             provider,
                         )
+                        _ICON_CACHE[cache_key] = fallback_svg
                         return fallback_svg
                     svg = _svg_from_entry(entry)
                     if svg:
+                        _ICON_CACHE[cache_key] = svg
                         return svg
                     logger.warning(
                         "n8n 目錄項 %r 匹配到 %s，但不含 SVG 內容，改用灰底佔位圖",
                         entry.get("icon_name") or entry.get("name"),
                         service_name,
                     )
+                    _ICON_CACHE[cache_key] = fallback_svg
                     return fallback_svg
 
                 elif isinstance(data, dict):
                     svg = _svg_from_entry(data)
                     if svg:
+                        _ICON_CACHE[cache_key] = svg
                         return svg
                     nested = data.get("data")
                     if isinstance(nested, dict):
                         svg = _svg_from_entry(nested)
                         if svg:
+                            _ICON_CACHE[cache_key] = svg
                             return svg
 
             except Exception as e:
@@ -1666,7 +1956,357 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
     except Exception as e:
         logger.warning("向 n8n 取得 %s 圖示（供應商：%s）失敗: %s", service_name, provider, e)
 
+    _ICON_CACHE[cache_key] = fallback_svg
     return fallback_svg
+
+
+async def build_compound_diagram_xml(
+    clouds: list[dict[str, Any]],
+    connections: list[dict[str, Any]] | None = None,
+    on_progress: ProgressCallback | None = None,
+) -> str:
+    """
+    依據 Hub-and-Spoke 幾何拓撲組裝混合雲 Draw.io / mxGraph XML (Contract C3)。
+    
+    支援：
+      1. 左翼 Azure (寬度 >= 360px)、中央核心 AWS (寬度 >= 480px)、右翼 GCP (寬度 >= 360px)。
+      2. 雲與雲之間保留 120px 緩衝走廊。
+      3. 套用 GROUP_STYLES 容器樣式 (azure_cloud, aws_cloud, gcp_cloud)。
+      4. 支援每一朵雲內部包含巢狀 groups（VPC / VNet / AZ / Subnets），若未提供子群組則自動生成標準 VPC 與 Subnet 框架。
+      5. 跨雲連線採直角折線路由 (edgeStyle=orthogonalEdgeStyle;)，中點標註純白膠囊協議標籤 (13.5:1 對比度)。
+    """
+    clouds = [dict(c) for c in (clouds or [])]
+    connections = [dict(e) for e in (connections or [])]
+
+    # 1. 依 Hub-and-Spoke 角色排序：Azure (左) -> AWS (中) -> GCP (右)
+    role_order = {"azure": 0, "aws": 1, "gcp": 2}
+    clouds_sorted = sorted(
+        clouds,
+        key=lambda c: role_order.get((c.get("provider") or "").lower(), 99)
+    )
+
+    current_x = 40.0
+    buffer_corridor = 120.0
+    container_y = 40.0
+
+    all_groups: list[dict[str, Any]] = []
+    all_nodes: list[dict[str, Any]] = []
+
+    for cloud in clouds_sorted:
+        prov = (cloud.get("provider") or "aws").lower()
+        cid = cloud.get("id") or f"{prov}_cloud"
+        title = cloud.get("title") or f"{prov.upper()} Cloud"
+
+        raw_nodes = cloud.get("nodes", [])
+        raw_groups = cloud.get("groups", [])
+
+        # 容器尺寸約束：中央 AWS >= 540px，兩翼 >= 400px (若包含內部群組則自適應擴充)
+        min_width = 540.0 if prov == "aws" else 400.0
+        width = max(float(cloud.get("width", min_width)), min_width)
+        height = max(float(cloud.get("height", 460.0)), 460.0)
+
+        # 雲容器對應樣式
+        container_style_type = f"{prov}_cloud" if f"{prov}_cloud" in GROUP_STYLES else "aws_cloud"
+
+        cloud_group = {
+            "id": cid,
+            "name": title,
+            "type": container_style_type,
+            "x": current_x,
+            "y": container_y,
+            "width": width,
+            "height": height,
+            "provider": prov,
+            "is_cloud": True,
+        }
+        all_groups.append(cloud_group)
+
+        # 如果 cloud 自帶 groups，直接將其座標 offset 到當前雲容器內部
+        if raw_groups:
+            for g in raw_groups:
+                g_dict = dict(g)
+                # 若為相對座標則轉換為全域絕對座標
+                gx = g_dict.get("x", 20.0)
+                gy = g_dict.get("y", 50.0)
+                if gx < current_x:
+                    gx += current_x
+                if gy < container_y:
+                    gy += container_y
+                g_dict["x"] = gx
+                g_dict["y"] = gy
+                g_dict["provider"] = prov
+                g_dict["type"] = normalize_group_type(g_dict, provider=prov.upper())
+                all_groups.append(g_dict)
+
+            for n_idx, raw_n in enumerate(raw_nodes):
+                nid = raw_n.get("id") or f"{cid}_node_{n_idx}"
+                sname = raw_n.get("service_name") or raw_n.get("name") or "unknown"
+                lbl = raw_n.get("label") or raw_n.get("name") or sname
+                nx = raw_n.get("x", 40.0)
+                ny = raw_n.get("y", 80.0)
+                if nx < current_x:
+                    nx += current_x
+                if ny < container_y:
+                    ny += container_y
+
+                all_nodes.append({
+                    "id": nid,
+                    "name": sname,
+                    "label": lbl,
+                    "x": nx,
+                    "y": ny,
+                    "width": 40,
+                    "height": 40,
+                    "provider": prov,
+                })
+        else:
+            # 自動生成結構化網路階層框架 (VPC / VNet / Subnets)
+            # 依 provider 建立 VPC/VNet 及 Public/Private (或 Frontend/Backend) Subnets
+            inner_pad = 20.0
+            vpc_x = current_x + inner_pad
+            vpc_y = container_y + 40.0
+            vpc_w = width - (inner_pad * 2.0)
+            vpc_h = height - 55.0
+
+            vpc_type = "vpc" if prov == "aws" else ("azure_vnet" if prov == "azure" else "gcp_vpc")
+            vpc_name = "VPC" if prov == "aws" else ("Virtual Network (VNet)" if prov == "azure" else "GCP VPC")
+            vpc_id = f"{cid}_vpc"
+
+            all_groups.append({
+                "id": vpc_id,
+                "name": vpc_name,
+                "type": vpc_type,
+                "x": vpc_x,
+                "y": vpc_y,
+                "width": vpc_w,
+                "height": vpc_h,
+                "provider": prov,
+            })
+
+            # 建立 Subnets
+            sub_pad = 15.0
+            sub_w = vpc_w - (sub_pad * 2.0)
+            sub1_h = max(130.0, (vpc_h - 70.0) / 2.0)
+            sub2_h = max(130.0, (vpc_h - 70.0) / 2.0)
+
+            sub1_y = vpc_y + 35.0
+            sub2_y = sub1_y + sub1_h + 15.0
+
+            if prov == "aws":
+                sub1_name, sub1_type = "Public Subnet", "public_subnet"
+                sub2_name, sub2_type = "Private Subnet", "private_subnet"
+            elif prov == "azure":
+                sub1_name, sub1_type = "Frontend Subnet", "azure_subnet"
+                sub2_name, sub2_type = "Backend Subnet", "azure_subnet"
+            else:
+                sub1_name, sub1_type = "Public Subnet", "gcp_subnet"
+                sub2_name, sub2_type = "Private Analytics Subnet", "gcp_subnet"
+
+            sub1_id = f"{cid}_sub1"
+            sub2_id = f"{cid}_sub2"
+
+            all_groups.append({
+                "id": sub1_id,
+                "name": sub1_name,
+                "type": sub1_type,
+                "x": vpc_x + sub_pad,
+                "y": sub1_y,
+                "width": sub_w,
+                "height": sub1_h,
+                "provider": prov,
+            })
+            all_groups.append({
+                "id": sub2_id,
+                "name": sub2_name,
+                "type": sub2_type,
+                "x": vpc_x + sub_pad,
+                "y": sub2_y,
+                "width": sub_w,
+                "height": sub2_h,
+                "provider": prov,
+            })
+
+            # 將節點分配至適當子網中
+            # 前端/入口類 (alb, nat, web, ingress, front, public) -> sub1，其餘 (db, storage, worker, eks, aks, bq) -> sub2
+            sub1_nodes = []
+            sub2_nodes = []
+            for raw_n in raw_nodes:
+                sname = (raw_n.get("service_name") or raw_n.get("name") or "").lower()
+                if any(k in sname for k in ("alb", "load balancer", "nat", "gateway", "front", "ingress", "apigateway", "vm")):
+                    sub1_nodes.append(raw_n)
+                else:
+                    sub2_nodes.append(raw_n)
+
+            # 若全部落入同一個子網，平均分攤
+            if not sub1_nodes and sub2_nodes:
+                mid = max(1, len(sub2_nodes) // 2)
+                sub1_nodes = sub2_nodes[:mid]
+                sub2_nodes = sub2_nodes[mid:]
+            elif not sub2_nodes and sub1_nodes:
+                mid = max(1, len(sub1_nodes) // 2)
+                sub2_nodes = sub1_nodes[mid:]
+                sub1_nodes = sub1_nodes[:mid]
+
+            # 排版 sub1 節點
+            cols1 = max(1, len(sub1_nodes))
+            col_w1 = (sub_w - 30.0) / cols1
+            for n_idx, raw_n in enumerate(sub1_nodes):
+                nid = raw_n.get("id") or f"{cid}_s1_node_{n_idx}"
+                sname = raw_n.get("service_name") or raw_n.get("name") or "unknown"
+                lbl = raw_n.get("label") or raw_n.get("name") or sname
+                nx = vpc_x + sub_pad + 15.0 + n_idx * col_w1 + (col_w1 - 40.0) / 2.0
+                ny = sub1_y + 45.0
+                all_nodes.append({
+                    "id": nid,
+                    "name": sname,
+                    "label": lbl,
+                    "x": nx,
+                    "y": ny,
+                    "width": 40,
+                    "height": 40,
+                    "parent_id": sub1_id,
+                    "provider": prov,
+                })
+
+            # 排版 sub2 節點
+            cols2 = max(1, len(sub2_nodes))
+            col_w2 = (sub_w - 30.0) / cols2
+            for n_idx, raw_n in enumerate(sub2_nodes):
+                nid = raw_n.get("id") or f"{cid}_s2_node_{n_idx}"
+                sname = raw_n.get("service_name") or raw_n.get("name") or "unknown"
+                lbl = raw_n.get("label") or raw_n.get("name") or sname
+                nx = vpc_x + sub_pad + 15.0 + n_idx * col_w2 + (col_w2 - 40.0) / 2.0
+                ny = sub2_y + 45.0
+                all_nodes.append({
+                    "id": nid,
+                    "name": sname,
+                    "label": lbl,
+                    "x": nx,
+                    "y": ny,
+                    "width": 40,
+                    "height": 40,
+                    "parent_id": sub2_id,
+                    "provider": prov,
+                })
+
+        current_x += width + buffer_corridor
+
+    cells: list[str] = []
+
+    # 計算 Groups 面積與巢狀層級（面積由大到小排序，由內到外推算 parent）
+    for g in all_groups:
+        g["area"] = g.get("width", 0) * g.get("height", 0)
+    groups_sorted = sorted(all_groups, key=lambda x: x["area"], reverse=True)
+
+    for g in groups_sorted:
+        parent_id = "1"
+        rel_x, rel_y = g["x"], g["y"]
+        for potential_parent in groups_sorted:
+            if g["id"] != potential_parent["id"] and potential_parent["area"] > g["area"]:
+                if is_inside(g, potential_parent):
+                    parent_id = potential_parent["id"]
+                    rel_x = g["x"] - potential_parent["x"]
+                    rel_y = g["y"] - potential_parent["y"]
+                    break
+        g["parent_id"] = parent_id
+        g["rel_x"] = rel_x
+        g["rel_y"] = rel_y
+
+    for node in all_nodes:
+        parent_id = "1"
+        rel_x, rel_y = node["x"], node["y"]
+        node["width"] = 40
+        node["height"] = 40
+
+        # 如果已有指定且存在的 parent_id，優先計算相對座標
+        explicit_parent = next((g for g in groups_sorted if g["id"] == node.get("parent_id")), None)
+        if explicit_parent:
+            parent_id = explicit_parent["id"]
+            rel_x = node["x"] - explicit_parent["x"]
+            rel_y = node["y"] - explicit_parent["y"]
+        else:
+            best_group = None
+            for g in groups_sorted:
+                if is_inside(node, g):
+                    if best_group is None or g["area"] < best_group["area"]:
+                        best_group = g
+            if best_group:
+                parent_id = best_group["id"]
+                rel_x = node["x"] - best_group["x"]
+                rel_y = node["y"] - best_group["y"]
+
+        node["parent_id"] = parent_id
+        node["rel_x"] = rel_x
+        node["rel_y"] = rel_y
+
+    # 渲染群組 cells (由大到小加入)
+    for g in groups_sorted:
+        gid = g["id"]
+        gname = html.escape(g.get("name", ""))
+        gtype = g.get("type", "aws_cloud")
+        style = GROUP_STYLES.get(gtype, GROUP_STYLES.get("aws_cloud", ""))
+        w, h = g["width"], g["height"]
+        rx, ry = g["rel_x"], g["rel_y"]
+        pid = g["parent_id"]
+        cells.append(
+            f'<mxCell id="{gid}" value="{gname}" style="{style}" vertex="1" parent="{pid}">'
+            f'<mxGeometry x="{rx}" y="{ry}" width="{w}" height="{h}" as="geometry"/></mxCell>'
+        )
+
+    # 渲染節點 cells
+    for idx, node in enumerate(all_nodes):
+        nid = node["id"]
+        comp = node["name"]
+        pid = node["parent_id"]
+        rx = node["rel_x"]
+        ry = node["rel_y"]
+
+        if on_progress:
+            await on_progress(f"🔄 正在取得 {comp.upper()} 圖示 ({idx + 1}/{len(all_nodes)})...")
+
+        svg_content = await fetch_icon_from_n8n(comp, provider="compound")
+        b64_svg = base64.b64encode(svg_content.encode("utf-8")).decode("utf-8")
+        style = (
+            f"shape=image;image=data:image/svg+xml,{b64_svg};"
+            "verticalLabelPosition=bottom;verticalAlign=middle;align=center;"
+            "labelBackgroundColor=none;aspect=fixed;imageAspect=0;"
+            "fontFamily=Helvetica;fontSize=11;fontColor=#475569;fontStyle=1;spacingTop=-6;"
+        )
+        escaped_lbl = html.escape(node.get("label", comp).upper())
+        cells.append(
+            f'<mxCell id="{nid}" value="{escaped_lbl}" style="{style}" vertex="1" parent="{pid}">'
+            f'<mxGeometry x="{rx}" y="{ry}" width="40" height="40" as="geometry"/></mxCell>'
+        )
+
+    # 渲染連線與膠囊標籤
+    for idx, conn in enumerate(connections):
+        src = conn.get("source_node_id") or conn.get("source")
+        tgt = conn.get("target_node_id") or conn.get("target")
+        if not (src and tgt):
+            continue
+
+        cid = f"conn_{idx}"
+        proto = html.escape(conn.get("protocol_name") or conn.get("label") or "")
+        edge_style = (
+            "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;"
+            "html=1;strokeColor=#475569;strokeWidth=2;align=center;verticalAlign=middle;"
+            "fontFamily=Helvetica;fontSize=11;fontColor=#1E293B;fontStyle=1;"
+            "labelBackgroundColor=#FFFFFF;rounded=1;labelBorderColor=#CBD5E1;"
+            "startSize=4;endArrow=classic;endFill=1;endSize=6;"
+        )
+        cells.append(
+            f'<mxCell id="{cid}" value="{proto}" edge="1" parent="1" source="{src}" target="{tgt}" '
+            f'style="{edge_style}"><mxGeometry relative="1" as="geometry"/></mxCell>'
+        )
+
+    inner_xml = "".join(cells)
+    return (
+        f'<mxfile host="Electron" modified="2026-11-10T16:00:00.000Z" agent="Antigravity Compound Diagram" version="21.0.0" type="device">'
+        f'<diagram id="compound-diagram" name="Hybrid Cloud Architecture">'
+        f'<mxGraphModel dx="1422" dy="794" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1920" pageHeight="1080" background="#FFFFFF">'
+        f'<root><mxCell id="0"/><mxCell id="1" parent="0"/>{inner_xml}</root>'
+        f'</mxGraphModel></diagram></mxfile>'
+    )
 
 
 async def build_mxgraph_xml(
@@ -1686,22 +2326,29 @@ async def build_mxgraph_xml(
       4. 為 nodes 找最小包覆 group
       5. 輸出 group / node（含 n8n icon）/ orthogonal edge cells
     """
-    groups = list(groups or [])
-    nodes = list(nodes or [])
-    edges = list(edges or [])
-    normalize_diagram_layout(groups, nodes)
-    # 同層 icon 不互疊；被多餘邊線壓到的 icon 在同 layer 內挪到較少過線處
-    relieve_icon_edge_congestion(groups, nodes, edges)
+    groups = [dict(g) for g in (groups or [])]
+    nodes = [dict(n) for n in (nodes or [])]
+    edges = [dict(e) for e in (edges or [])]
 
     if not provider:
-        # 根據群組的類型自動偵測雲端平台供應商
-        g_types = {g.get("type") for g in groups if g}
-        if any(t in ("azure_cloud", "azure_vnet", "azure_resource_group", "azure_subnet") for t in g_types):
+        # 根據群組與節點內容自動偵測雲端平台供應商
+        g_texts = " ".join(f"{g.get('type', '')} {g.get('name', '')} {g.get('id', '')}" for g in groups if g).lower()
+        n_texts = " ".join(f"{n.get('name', '')}" for n in nodes if n).lower()
+        combined_texts = f"{g_texts} {n_texts}"
+        if any(t in combined_texts for t in ("azure", "vnet", "virtual network", "resource group", "blob storage")):
             provider = "Azure"
-        elif any(t in ("gcp_cloud", "gcp_vpc", "gcp_subnet") for t in g_types):
+        elif any(t in combined_texts for t in ("gcp", "google", "gke", "bigquery", "spanner", "memorystore", "cloud storage")):
             provider = "GCP"
         else:
             provider = "AWS"
+
+    # 先將所有 group 的 type 正規化
+    for g in groups:
+        g["type"] = normalize_group_type(g, provider=provider)
+
+    normalize_diagram_layout(groups, nodes)
+    # 同層 icon 不互疊；被多餘邊線壓到的 icon 在同 layer 內挪到較少過線處
+    relieve_icon_edge_congestion(groups, nodes, edges)
 
     if not nodes and not groups:
         raise ValueError("groups 與 nodes 皆為空，無法產圖")
@@ -1729,13 +2376,15 @@ async def build_mxgraph_xml(
     for node in nodes:
         parent_id = "1"
         rel_x, rel_y = node["x"], node["y"]
-        node["width"] = 80
-        node["height"] = 80
+        node["width"] = 40
+        node["height"] = 40
 
         best_group = None
-        for g in groups_sorted:
-            if is_inside(node, g):
-                best_group = g
+        if not _is_boundary_node(node):
+            for g in groups_sorted:
+                if is_inside(node, g):
+                    if best_group is None or g["area"] < best_group["area"]:
+                        best_group = g
         if best_group:
             parent_id = best_group["id"]
             rel_x = node["x"] - best_group["x"]
@@ -1749,8 +2398,13 @@ async def build_mxgraph_xml(
     for g in groups_sorted:
         gid = g["id"]
         gname = g.get("name", "")
-        gtype = g.get("type", "vpc")
-        style = GROUP_STYLES.get(gtype, GROUP_STYLES["vpc"])
+        gtype = normalize_group_type(g, provider=provider)
+        fallback_style = (
+            GROUP_STYLES["gcp_vpc"]
+            if provider == "GCP"
+            else (GROUP_STYLES["azure_vnet"] if provider == "Azure" else GROUP_STYLES["vpc"])
+        )
+        style = GROUP_STYLES.get(gtype, fallback_style)
         w, h = g.get("width", 200), g.get("height", 200)
         pid = g["parent_id"]
         rx, ry = g["rel_x"], g["rel_y"]
@@ -1775,12 +2429,13 @@ async def build_mxgraph_xml(
         b64_svg = base64.b64encode(svg_content.encode("utf-8")).decode("utf-8")
         style = (
             f"shape=image;image=data:image/svg+xml,{b64_svg};"
-            "verticalLabelPosition=bottom;verticalAlign=top;align=center;"
-            "spacingTop=4;perimeter=rectanglePerimeter;movable=1;"
+            "verticalLabelPosition=bottom;verticalAlign=middle;align=center;"
+            "labelBackgroundColor=none;aspect=fixed;imageAspect=0;"
+            "fontFamily=Helvetica;fontSize=11;fontColor=#999999;fontStyle=1;spacingTop=-6;"
         )
         cells.append(
             f'<mxCell id="{node_id}" value="{comp.upper()}" style="{style}" vertex="1" parent="{pid}">'
-            f'<mxGeometry x="{rx}" y="{ry}" width="80" height="80" as="geometry"/></mxCell>'
+            f'<mxGeometry x="{rx}" y="{ry}" width="40" height="40" as="geometry"/></mxCell>'
         )
 
     # --- Edges（正交＋ports＋繞過其他 icon 的 waypoints）---
@@ -1798,10 +2453,11 @@ async def build_mxgraph_xml(
                 ports, waypoints = compute_edge_waypoints(src_node, tgt_node, nodes)
             exit_x, exit_y, entry_x, entry_y = ports
             edge_style = (
-                "edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;"
-                "jettySize=0;html=1;endArrow=block;endFill=1;startArrow=none;"
+                "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;"
+                "html=1;dashed=0;strokeColor=#4284F3;strokeWidth=2;align=center;verticalAlign=middle;"
+                "fontFamily=Helvetica;fontSize=12;fontColor=default;labelBackgroundColor=default;"
+                "startSize=4;endArrow=blockThin;endFill=1;endSize=4;"
                 "exitPerimeter=0;entryPerimeter=0;"
-                "sourcePerimeterSpacing=0;targetPerimeterSpacing=0;"
                 f"exitX={_fmt_port(exit_x)};exitY={_fmt_port(exit_y)};exitDx=0;exitDy=0;"
                 f"entryX={_fmt_port(entry_x)};entryY={_fmt_port(entry_y)};entryDx=0;entryDy=0;"
             )

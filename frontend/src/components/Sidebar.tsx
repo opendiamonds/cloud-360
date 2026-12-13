@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/auth-context';
 import { useLayoutNav } from './NavChromeContext';
+import { canSeeMemoryEntry } from '../memory/memoryEntry';
+import { IAC_GROUP_LABEL, IAC_NAV_ITEMS } from '../iac/iacNav';
 
 export const Sidebar: React.FC = () => {
-  const { user, logout, can, canArch } = useAuth();
+  const { user, logout, can, canArch, isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const { sidebarCollapsed, toggleSidebarCollapsed } = useLayoutNav();
+  const { pathname } = useLocation();
 
   const handleLogout = () => {
     logout();
@@ -17,15 +20,28 @@ export const Sidebar: React.FC = () => {
   const showArchWorkspace = canArch('view');
   const showAssessment = can('A3', 'view');
   const showCost = can('C1', 'view');
+  const iacItems = IAC_NAV_ITEMS.filter((item) => can(item.storyId, 'view'));
+  const showIac = iacItems.length > 0;
   const showUsersAdmin = can('J3a', 'view');
   const showMatrixAdmin = can('J3b', 'view');
   const showCoreSection = showArchWorkspace || showAssessment;
   const showAdminSection = showUsersAdmin || showMatrixAdmin;
+  // INV-3（BR31.2）：記憶的兩個入口共用同一個判定，不在此自行判斷。
+  const showMemory = canSeeMemoryEntry({ isAuthenticated });
+  // U23（BR81.1）：「專案管理」以 K2 view 把關，與 /projects 的 CapabilityRoute 同一判定。
+  const showProjects = can('K2', 'view');
+  // U14（BR91.4）：「入口」第一層獨立項、置於最上方，以 K1 view 顯示（與 DefaultRedirect 同一判定）。
+  const showEntry = can('K1', 'view');
 
   // 預設展開，且隨時可收放（不因目前路由鎖死）
   const [archOpen, setArchOpen] = useState(true);
   const [costOpen, setCostOpen] = useState(true);
+  const [iacOpen, setIacOpen] = useState(true);
   const [adminOpen, setAdminOpen] = useState(true);
+  const [projectsOpen, setProjectsOpen] = useState(true);
+  // /projects 是「我的專案」的前綴；共享頁也落在這個前綴下，這裡要把它排除，避免兩項同時標成目前頁。
+  const onSharedProjects =
+    pathname === '/projects/shared' || pathname.startsWith('/projects/shared/');
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     `flex items-center gap-3 px-4 py-2.5 text-sm font-bold rounded-xl transition-colors ${
@@ -117,6 +133,58 @@ export const Sidebar: React.FC = () => {
       </div>
 
       <div className="flex-1 overflow-y-auto py-4">
+        {showEntry && (
+          <div className="mb-2">
+            <nav className="space-y-1 px-2" aria-label="入口">
+              {/* end：只有 / 本身算目前頁（aria-current 由 NavLink 依比對結果設定）。 */}
+              <NavLink to="/" end data-testid="sidebar-entry-link" className={linkClass}>
+                入口
+              </NavLink>
+            </nav>
+          </div>
+        )}
+
+        {showProjects && (
+          <div className="mb-2">
+            <button
+              type="button"
+              className={groupHeaderClass}
+              onClick={() => setProjectsOpen((open) => !open)}
+              aria-expanded={projectsOpen}
+              data-testid="nav-project-management"
+            >
+              <span>專案管理</span>
+              <svg
+                className={`w-3.5 h-3.5 transition-transform ${projectsOpen ? 'rotate-90' : ''}`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+            {projectsOpen && (
+              <nav className="space-y-1 px-2 mt-1" aria-label="專案管理">
+                <NavLink
+                  to="/projects"
+                  end={onSharedProjects}
+                  data-testid="sidebar-projects-link"
+                  className={linkClass}
+                >
+                  我的專案
+                </NavLink>
+                <NavLink
+                  to="/projects/shared"
+                  data-testid="sidebar-shared-projects-link"
+                  className={linkClass}
+                >
+                  共享專案
+                </NavLink>
+              </nav>
+            )}
+          </div>
+        )}
+
         {showCoreSection && (
           <div className="mb-2">
             <button
@@ -141,7 +209,7 @@ export const Sidebar: React.FC = () => {
               </svg>
             </button>
             {archOpen && (
-              <nav className="space-y-1 px-2 mt-1">
+              <nav className="space-y-1 px-2 mt-1" aria-label="架構">
                 {showArchWorkspace && (
                   <NavLink to="/workspace" className={linkClass}>
                     <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -197,10 +265,46 @@ export const Sidebar: React.FC = () => {
               </svg>
             </button>
             {costOpen && (
-              <nav className="space-y-1 px-2 mt-1">
+              <nav className="space-y-1 px-2 mt-1" aria-label="成本">
                 <NavLink to="/cost" className={linkClass}>
                   預估成本
                 </NavLink>
+              </nav>
+            )}
+          </div>
+        )}
+
+        {showIac && (
+          <div className="mt-4 mb-2">
+            <button
+              type="button"
+              className={groupHeaderClass}
+              onClick={() => setIacOpen((open) => !open)}
+              aria-expanded={iacOpen}
+              data-testid="nav-iac"
+            >
+              <span>{IAC_GROUP_LABEL}</span>
+              <svg
+                className={`w-3.5 h-3.5 transition-transform ${iacOpen ? 'rotate-90' : ''}`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+            {iacOpen && (
+              <nav className="space-y-1 px-2 mt-1" aria-label={IAC_GROUP_LABEL}>
+                {iacItems.map((item) => (
+                  <NavLink
+                    key={item.step}
+                    to={item.path}
+                    data-testid={`nav-iac-${item.step}`}
+                    className={linkClass}
+                  >
+                    {item.label}
+                  </NavLink>
+                ))}
               </nav>
             )}
           </div>
@@ -230,7 +334,7 @@ export const Sidebar: React.FC = () => {
               </svg>
             </button>
             {adminOpen && (
-              <nav className="space-y-1 px-2 mt-1">
+              <nav className="space-y-1 px-2 mt-1" aria-label="系統管理">
                 {showUsersAdmin && (
                   <NavLink to="/admin/users" className={adminLinkClass}>
                     <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -275,12 +379,22 @@ export const Sidebar: React.FC = () => {
           </div>
         )}
 
-        {!showCoreSection && !showAdminSection && (
-          <p className="px-4 text-xs text-gray-400 leading-relaxed">
+        {!showCoreSection && !showCost && !showIac && !showProjects && !showMemory && !showAdminSection && (
+          <p className="px-4 text-xs text-gray-600 leading-relaxed">
             目前角色尚未開放任何功能選單，請聯絡管理員調整權限。
           </p>
         )}
       </div>
+
+      {showMemory && (
+        <div className="px-2 py-2">
+          <nav className="space-y-1" aria-label="我的記憶">
+            <NavLink to="/memory" data-testid="sidebar-memory-link" className={linkClass}>
+              我的記憶
+            </NavLink>
+          </nav>
+        </div>
+      )}
 
       <div className="p-4 border-t border-gray-200 bg-gray-50">
         <div className="flex items-center justify-between gap-2">

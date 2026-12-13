@@ -3,6 +3,7 @@ import logging
 import bcrypt
 from env_bootstrap import load_backend_dotenv
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 from models import Base, User
 
@@ -20,11 +21,87 @@ if app_env == "local":
 
 # Database configuration
 DATABASE_URL = os.environ.get(
-    "DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/cloud360"
+    "DATABASE_URL", "postgresql+psycopg://postgres:postgres@localhost:5432/cloud360"
 )
 
-engine = create_engine(DATABASE_URL)
+# 裸 `postgresql://` 的相容改寫（引入於 ut 的 4194cd2）。**目標驅動由 psycopg2
+# 改為 psycopg v3**：本 repo 的 requirements.txt 裝的是 `psycopg[binary]`，
+# psycopg2 已不在相依裡，所以原本改寫成 `postgresql+psycopg2://` 會在乾淨環境
+# 以 `ModuleNotFoundError: No module named 'psycopg2'` 失敗（已於乾淨 venv 實測）。
+# 改寫的用意——讓忘記加後綴的環境也能啟動——原樣保留，只是指向實際裝的那一個。
+# 正規寫法仍是在 DATABASE_URL 直接寫 `postgresql+psycopg://`（六處設定皆已如此），
+# 這段只是安全網，不是主路徑。
+db_url = DATABASE_URL
+if db_url.startswith("postgresql://") and not db_url.startswith("postgresql+"):
+    db_url = db_url.replace("postgresql://", "postgresql+psycopg://", 1)
+
+engine = create_engine(db_url)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+# ---------------------------------------------------------------------------
+# 記憶專用的資料庫連線（合併前必修第 20／29 列，2026-10-31 裁決「SQL 建角色，部署另設密碼」）
+#
+# `schema_rbac.sql` 的 I) 區塊建立 `cloud360_memory` 角色（無密碼），只授與 `memory`
+# schema 的權限並撤銷其對 `public` 表的權限；部署流程再以 `MEMORY_DB_PASSWORD` 設定
+# 密碼。本段以「主連線的主機與資料庫 ＋ 該角色與密碼」組出第二條連線。
+#
+# **未設定 `MEMORY_DB_PASSWORD`（本機開發的預設）或主連線不是 PostgreSQL（測試的
+# SQLite）時，記憶專用連線不存在**：`memory_db_boundary_enabled()` 回 False，
+# `get_memory_session()` 直接拋 `MemoryDatabaseNotConfigured`。**本函式不會**退回擁有者
+# 帳號——那會讓呼叫端以為邊界生效而實際上沒有。記憶表的存取點一律經
+# `services/memory_router.py` 的 `memory_session_source`（HTTP：`get_memory_db`；WS 閘道、
+# 編排器、刪帳號計數：`memory_session_scope`）決定走本段的 session，或在本機
+# （`LOCAL_APP_ENVS`）明示退回主連線並 WARNING、在其他環境拒絕（合併前必修第 48／52 列）。
+# ---------------------------------------------------------------------------
+
+MEMORY_DB_ROLE = "cloud360_memory"
+
+
+class MemoryDatabaseNotConfigured(RuntimeError):
+    """記憶專用連線未設定（`MEMORY_DB_PASSWORD` 未設，或主連線不是 PostgreSQL）。"""
+
+
+def build_memory_database_url(database_url: str, password: str | None) -> str | None:
+    """以主連線的主機、埠與資料庫 ＋ `cloud360_memory` 與密碼組出記憶專用連線字串。
+
+    回 `None` 的兩種情形：密碼為空（未設定），或主連線不是 PostgreSQL。純函式，
+    不讀環境變數、不連線（`tests/test_memory_db_role.py` 直接驗它）。
+    """
+    if not password:
+        return None
+    url = make_url(database_url)
+    if not url.drivername.startswith("postgresql"):
+        return None
+    if url.drivername == "postgresql":
+        url = url.set(drivername="postgresql+psycopg")
+    return url.set(username=MEMORY_DB_ROLE, password=password).render_as_string(
+        hide_password=False
+    )
+
+
+_memory_url = build_memory_database_url(db_url, os.environ.get("MEMORY_DB_PASSWORD", ""))
+# create_engine 不會連線；第一次取 session 才會。
+memory_engine = create_engine(_memory_url) if _memory_url else None
+MemorySessionLocal = (
+    sessionmaker(autocommit=False, autoflush=False, bind=memory_engine)
+    if memory_engine is not None
+    else None
+)
+
+
+def memory_db_boundary_enabled() -> bool:
+    """記憶專用連線是否已設定（不代表資料庫端的角色與密碼已就緒，只代表本程式會用它）。"""
+    return MemorySessionLocal is not None
+
+
+def get_memory_session():
+    """取得一個以 `cloud360_memory` 連線的 session。未設定時拋 `MemoryDatabaseNotConfigured`。"""
+    if MemorySessionLocal is None:
+        raise MemoryDatabaseNotConfigured(
+            "記憶專用資料庫連線未設定：MEMORY_DB_PASSWORD 為空或主連線不是 PostgreSQL。"
+            "不會退回擁有者帳號。"
+        )
+    return MemorySessionLocal()
 
 LOCAL_APP_ENVS = {"local", "test", "ci"}
 
@@ -73,6 +150,16 @@ def get_db():
 
 def init_db():
     logger.info("正在初始化資料庫與資料表...")
+    if not memory_db_boundary_enabled():
+        # 不是錯誤（本機開發與 SQLite 測試的預設），但必須看得見：此時沒有任何程式以
+        # 記憶專用角色連線（合併前必修第 20 列）。
+        logger.warning(
+            "記憶專用資料庫連線未設定（MEMORY_DB_PASSWORD 為空或非 PostgreSQL）——"
+            "以 cloud360_memory 角色連線的程式路徑不可用"
+        )
+    # U1：**必須早於 create_all**，方向與後面每一支 _ensure_* 相反。理由見該函式的
+    # docstring；順序寫錯的後果是啟動失敗，不是延後修復。
+    _ensure_vector_extension()
     Base.metadata.create_all(bind=engine)
     # A4／J5：既有 DB 補欄位／新表（create_all 不會 ALTER 舊表）
     _ensure_a4_schema()
@@ -81,6 +168,9 @@ def init_db():
     _ensure_cost_schema()
     _ensure_estimate_intake_schema()
     _ensure_last_activity_schema()
+    _ensure_iac_draft_schema()
+    _ensure_diagram_status_schema()
+    _ensure_project_access_schema()
 
     db = SessionLocal()
     try:
@@ -175,11 +265,47 @@ def init_db():
         # 寫入，既有環境不會經過它，改了預設值也不會生效（requirements C-3 另禁止
         # 以重跑整份初始化腳本作為套用手段）。
         _apply_security_reviewer_j3a_view(db)
+        _apply_platform_admin_k2_no_edit(db)
     except Exception as e:
         logger.error(f"初始化資料庫時發生錯誤: {e}")
         db.rollback()
     finally:
         db.close()
+
+
+def _ensure_vector_extension():
+    """確保 pgvector 擴充存在（U1 brain-infra／`NFR6.2`、`NFR6.2a`）。
+
+    契約（缺一不可）：
+
+    1. **呼叫點必須早於 `Base.metadata.create_all()`** —— 這是本檔 `_ensure_*`
+       家族的**唯一例外**，其餘六支全在 `create_all()` 之後。它們補的是
+       `create_all` 不會做的 `ALTER`；本支補的是 `create_all` **本身的前置
+       條件**：`vector` 型別不存在時，任何宣告 `vector` 欄位的表在
+       `create_all()` 裡就會以 `type "vector" does not exist` 失敗，而
+       `init_db()` 由 `main.py` 的 startup 事件同步呼叫 —— 那是**啟動失敗**，
+       uvicorn 不會進入服務狀態，`restart: unless-stopped` 之下變成重啟迴圈。
+    2. **涵蓋的是「既有非空 data volume」那條路徑。** 空 volume 初始化與本機
+       `psql` 兩條路徑由 `schema_rbac.sql` 的同一條敘述涵蓋（它在 db 容器的
+       initdb 階段執行，必然早於 backend 啟動）。兩者互補、不是二選一。
+    3. **失敗不在此拋出。** 沒有 pgvector 的伺服器上這裡只記 warning，真正的
+       大聲失敗留給下游的 `create_all()`（等 U5 的 `vector(1024)` 欄位落地後
+       它必然失敗，且錯誤訊息直接指出缺的是什麼）。在此拋出會讓**沒有任何
+       vector 欄位**的現況也無法啟動，而那是一個今天不存在的問題。
+       測試環境（in-memory SQLite）也走這條路：`CREATE EXTENSION` 在 SQLite
+       是語法錯誤，吞掉它才讓 `init_db()` 在測試下可執行。
+    4. **冪等** —— `IF NOT EXISTS`，重跑無副作用；與 `schema_rbac.sql` 那一處
+       同時生效亦無副作用。
+    """
+    from sqlalchemy import text
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+    except Exception as e:
+        # 不靜默：留下可搜尋的 warning。真正的阻斷由 create_all() 承擔（見 3.）。
+        logger.warning("vector extension 補丁略過/失敗: %s", e)
+    logger.info("vector extension 檢查完成")
 
 
 def _ensure_a4_schema():
@@ -341,19 +467,25 @@ def _ensure_cost_schema():
         ("pricing_cache", "archive_pricing_cache"),
         ("cost_audit_event", "archive_cost_audit_event"),
     )
+    # 每一句各包一個 SAVEPOINT（`begin_nested`）：PostgreSQL 上任一句失敗會讓整個交易進入
+    # aborted 狀態，未隔離時後續每一句都以 InFailedSqlTransaction 失敗——全新庫上「constraint
+    # 已是 archive_* 名稱」的預期失敗曾因此讓 index rename 記一行誤導的 WARNING（build-and-test
+    # 待修 9）。savepoint 讓預期中的失敗只回滾那一句。
     with engine.begin() as conn:
         for live, archive in renames:
             try:
                 # PostgreSQL / SQLite：live 存在且 archive 不存在時才 rename
-                conn.execute(
-                    text(
-                        f"ALTER TABLE IF EXISTS {live} RENAME TO {archive}"
+                with conn.begin_nested():
+                    conn.execute(
+                        text(
+                            f"ALTER TABLE IF EXISTS {live} RENAME TO {archive}"
+                        )
                     )
-                )
             except Exception as e:
                 # SQLite 舊版可能不支援 IF EXISTS；再試無 IF EXISTS
                 try:
-                    conn.execute(text(f"ALTER TABLE {live} RENAME TO {archive}"))
+                    with conn.begin_nested():
+                        conn.execute(text(f"ALTER TABLE {live} RENAME TO {archive}"))
                 except Exception as e2:
                     logger.warning(
                         "Cost schema rename %s→%s 略過/失敗: %s / %s",
@@ -363,21 +495,24 @@ def _ensure_cost_schema():
                         e2,
                     )
         try:
-            conn.execute(
-                text(
-                    "ALTER TABLE IF EXISTS archive_cost_audit_event "
-                    "RENAME CONSTRAINT cost_audit_event_pkey TO archive_cost_audit_event_pkey"
+            # 全新庫上 constraint 已是 archive_* 名稱，失敗是預期中的；savepoint 隔離它。
+            with conn.begin_nested():
+                conn.execute(
+                    text(
+                        "ALTER TABLE IF EXISTS archive_cost_audit_event "
+                        "RENAME CONSTRAINT cost_audit_event_pkey TO archive_cost_audit_event_pkey"
+                    )
                 )
-            )
         except Exception:
             pass
         try:
-            conn.execute(
-                text(
-                    "ALTER INDEX IF EXISTS ix_cost_audit_event_diagram_created "
-                    "RENAME TO ix_archive_cost_audit_event_diagram_created"
+            with conn.begin_nested():
+                conn.execute(
+                    text(
+                        "ALTER INDEX IF EXISTS ix_cost_audit_event_diagram_created "
+                        "RENAME TO ix_archive_cost_audit_event_diagram_created"
+                    )
                 )
-            )
         except Exception as e:
             logger.warning("Cost schema index rename 略過/失敗: %s", e)
     logger.info("Cost schema 退場 rename 檢查完成（archive_*；應用不得讀寫）")
@@ -395,8 +530,13 @@ def _ensure_estimate_intake_schema():
           created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
           diagram_id INTEGER,
           note TEXT,
+          workload_context_json TEXT,
           is_saved BOOLEAN NOT NULL DEFAULT FALSE
         )
+        """,
+        """
+        ALTER TABLE estimate_sets
+          ADD COLUMN IF NOT EXISTS workload_context_json TEXT
         """,
         """
         ALTER TABLE estimate_sets
@@ -441,12 +581,17 @@ def _ensure_estimate_intake_schema():
           ordinal INTEGER NOT NULL,
           item_name TEXT,
           spec TEXT,
+          spec_description TEXT,
           quantity NUMERIC(18, 6),
           amount NUMERIC(18, 6),
           currency VARCHAR(16),
           parse_status VARCHAR(32) NOT NULL,
           raw_text TEXT NOT NULL
         )
+        """,
+        """
+        ALTER TABLE estimate_line_items
+          ADD COLUMN IF NOT EXISTS spec_description TEXT
         """,
         """
         CREATE INDEX IF NOT EXISTS ix_estimate_line_items_estimate
@@ -525,6 +670,170 @@ def _ensure_last_activity_schema():
                     "last_activity schema 補丁略過/失敗: %s — %s", sql[:60], e
                 )
     logger.info("last_activity schema 檢查完成")
+
+
+def _ensure_project_access_schema():
+    """既有資料庫補上專案分享與稽核表。create_all 不會改到已存在的舊庫。"""
+    from sqlalchemy import text
+
+    statements = [
+        """
+        CREATE TABLE IF NOT EXISTS project_shares (
+            id SERIAL PRIMARY KEY,
+            project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+            recipient_user_id INTEGER NOT NULL REFERENCES users (id),
+            shared_by_user_id INTEGER NOT NULL REFERENCES users (id),
+            CONSTRAINT uq_project_shares_project_recipient UNIQUE (project_id, recipient_user_id)
+        )
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_project_shares_recipient
+            ON project_shares (recipient_user_id)
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS project_audit_events (
+            id SERIAL PRIMARY KEY,
+            actor_user_id INTEGER NOT NULL REFERENCES users (id),
+            action VARCHAR(32) NOT NULL,
+            project_id INTEGER,
+            target_user_id INTEGER,
+            occurred_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            CONSTRAINT ck_project_audit_events_action CHECK (
+                action IN (
+                    'project_created',
+                    'admin_write_denied',
+                    'share_created',
+                    'share_revoked',
+                    'project_deleted'
+                )
+            )
+        )
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_project_audit_events_project_time
+            ON project_audit_events (project_id, occurred_at)
+        """,
+    ]
+    with engine.begin() as conn:
+        for statement in statements:
+            try:
+                conn.execute(text(statement))
+            except Exception as e:
+                logger.warning("專案分享 schema 補丁略過/失敗: %s", e)
+    logger.info("專案分享 schema 檢查完成")
+
+
+K2_ADMIN_PATCH_MARKER = "system_patch.k2_admin_no_edit"
+
+
+def _apply_platform_admin_k2_no_edit(db) -> None:
+    """既有種子裡的平台管理員 K2 還能編輯時，改成只能看。已由管理者調整過的列不動。"""
+    from models import RolePermission
+
+    try:
+        row = (
+            db.query(RolePermission)
+            .filter(
+                RolePermission.role == "Platform_Admin",
+                RolePermission.story_id == "K2",
+            )
+            .first()
+        )
+        if row is None:
+            logger.warning("K2 權限套用：未命中目標列（Platform_Admin/K2 不存在），不插入")
+            return
+        if not row.can_edit:
+            logger.info("K2 權限套用：已跳過（Platform_Admin/K2 已不能編輯）")
+            return
+        seeded_markers = {"", "system_seed", K2_ADMIN_PATCH_MARKER}
+        if (row.updated_by or "") not in seeded_markers:
+            logger.warning(
+                "K2 權限套用：未套用 —— 該列已被管理員異動（最後異動者=%r），需人工核對",
+                row.updated_by,
+            )
+            return
+        row.can_edit = False
+        row.updated_by = K2_ADMIN_PATCH_MARKER
+        db.commit()
+        logger.info("K2 權限套用：已套用（Platform_Admin 不能建立或編輯專案）")
+    except Exception as e:
+        db.rollback()
+        logger.error("K2 權限套用失敗，已復原：%s", e)
+
+
+def _ensure_iac_draft_schema():
+    """既有資料庫補上使用者主動儲存的 IaC 草稿表。"""
+    from sqlalchemy import text
+
+    statements = [
+        """
+        CREATE TABLE IF NOT EXISTS iac_saved_drafts (
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            diagram_id INTEGER NOT NULL REFERENCES user_diagrams(id) ON DELETE CASCADE,
+            draft_id VARCHAR(64) NOT NULL,
+            files_json TEXT NOT NULL,
+            advice_text TEXT,
+            scan_advice_text TEXT,
+            scan_json TEXT,
+            updated_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+            PRIMARY KEY (user_id, diagram_id)
+        )
+        """,
+        "ALTER TABLE iac_saved_drafts ADD COLUMN IF NOT EXISTS advice_text TEXT",
+        "ALTER TABLE iac_saved_drafts ADD COLUMN IF NOT EXISTS scan_advice_text TEXT",
+        "ALTER TABLE iac_saved_drafts ADD COLUMN IF NOT EXISTS scan_json TEXT",
+    ]
+    with engine.begin() as conn:
+        for statement in statements:
+            try:
+                conn.execute(text(statement))
+            except Exception as e:
+                logger.warning("IaC draft schema 補丁略過/失敗: %s", e)
+    logger.info("IaC draft schema 檢查完成")
+
+
+def _ensure_diagram_status_schema(bind=None):
+    """為既有資料庫補上 user_diagrams.status（261116-brain-create-diagram FR6.5）。
+
+    形狀比照 `_ensure_last_activity_schema`：只碰這一欄、可重跑、欄位已在即不動。
+    `models.UserDiagram.status` 已被 ORM 映射，所有讀圖查詢都會選取它——舊 volume
+    若沒有這一欄，工作區、專案頁、評核的讀圖端點全數 500，而部署後探針只打登入，
+    不會發現。故掛在啟動路徑上，不再依賴人工執行 `run_hierarchy_migration.py`。
+
+    **只補欄位，不跑整套階層遷移**：DDL 沿用 `hierarchy_migration._ensure_diagram_status_column`
+    （同一條敘述含 NOT NULL、DEFAULT 'ready' 與 CHECK；與 `schema_rbac.sql` 的一致性已由
+    既有測試鎖住），不經 `_ensure_hierarchy_schema`／`run_hierarchy_migration`，所以不會
+    建立專案／系統、也不改寫任何圖的 `system_id`。
+
+    與其他 `_ensure_*` 的差別：**失敗會往外拋**。缺這一欄時讀圖必然 500，吞成 warning
+    只會讓服務帶著壞狀態啟動；往外拋讓啟動失敗、部署探針判定失敗並觸發 rollback。
+
+    `bind` 供測試注入；正式路徑使用模組層的 `engine`。
+    """
+    from sqlalchemy import inspect
+    from sqlalchemy.orm import Session
+    from services.hierarchy_migration import _ensure_diagram_status_column
+
+    target = bind if bind is not None else engine
+    inspector = inspect(target)
+    if not inspector.has_table("user_diagrams"):
+        # create_all 之後不會發生；防禦性處理——沒有表就沒有欄位可補。
+        logger.warning("diagram status schema 補丁略過：user_diagrams 不存在")
+        return
+    columns = {col["name"] for col in inspector.get_columns("user_diagrams")}
+    if "status" in columns:
+        logger.info("diagram status schema 檢查完成（欄位已存在）")
+        return
+    session = Session(bind=target)
+    try:
+        _ensure_diagram_status_column(session, columns)
+    except Exception:
+        session.rollback()
+        logger.error("diagram status schema 補丁失敗：user_diagrams.status 未補上")
+        raise
+    finally:
+        session.close()
+    logger.info("diagram status schema 補丁完成：已補 user_diagrams.status（既有圖為 ready）")
 
 
 # 本補丁的識別字。與使用者帳號共用同一個欄位，而帳號無格式約束，故理論上可能

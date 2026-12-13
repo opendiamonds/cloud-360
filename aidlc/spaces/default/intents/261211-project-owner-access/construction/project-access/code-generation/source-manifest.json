@@ -1,0 +1,121 @@
+{
+  "stage": "code-generation",
+  "unit": "project-access",
+  "version": 1,
+  "writes": [
+    {
+      "path": "backend/services/project_access.py"
+    },
+    {
+      "path": "backend/tests/test_project_access_roles.py"
+    },
+    {
+      "path": "backend/tests/test_project_access_http.py"
+    },
+    {
+      "path": "frontend/src/pages/SharedProjectsPage.tsx"
+    },
+    {
+      "path": "frontend/src/projects/ProjectShareControls.tsx"
+    },
+    {
+      "path": "frontend/src/brain/BrainFeatureButtons.tsx"
+    },
+    {
+      "path": "frontend/tests/e2e/project-access.spec.ts"
+    },
+    {
+      "path": "schema_rbac.sql"
+    },
+    {
+      "path": "DEPLOY.md"
+    },
+    {
+      "path": "openapi.json"
+    },
+    {
+      "path": "backend/database.py"
+    },
+    {
+      "path": "backend/models.py"
+    },
+    {
+      "path": "backend/services/auth.py"
+    },
+    {
+      "path": "backend/services/rbac.py"
+    },
+    {
+      "path": "backend/services/rbac_seed_data.py"
+    },
+    {
+      "path": "backend/services/user_router.py"
+    },
+    {
+      "path": "backend/services/hierarchy_service.py"
+    },
+    {
+      "path": "backend/services/hierarchy_facade.py"
+    },
+    {
+      "path": "backend/services/hierarchy_router.py"
+    },
+    {
+      "path": "backend/services/membership_facade.py"
+    },
+    {
+      "path": "backend/tests/test_rbac_story_ids_seed.py"
+    },
+    {
+      "path": "backend/tests/test_hierarchy_service.py"
+    },
+    {
+      "path": "backend/tests/test_project_visibility_endpoints.py"
+    },
+    {
+      "path": "backend/tests/test_project_write_guard.py"
+    },
+    {
+      "path": "backend/tests/test_project_delete_requires_admin.py"
+    },
+    {
+      "path": "backend/tests/test_describe_work_target.py"
+    },
+    {
+      "path": "frontend/src/App.tsx"
+    },
+    {
+      "path": "frontend/src/components/Sidebar.tsx"
+    },
+    {
+      "path": "frontend/src/projects/projectsApi.ts"
+    },
+    {
+      "path": "frontend/src/pages/ProjectsListPage.tsx"
+    },
+    {
+      "path": "frontend/src/pages/ProjectDetailPage.tsx"
+    },
+    {
+      "path": "frontend/src/pages/ProjectCreatePage.tsx"
+    },
+    {
+      "path": "frontend/src/pages/EntryPage.tsx"
+    },
+    {
+      "path": "frontend/src/pages/AdminPage.tsx"
+    },
+    {
+      "path": "frontend/src/components/brain/BrainAssistant.tsx"
+    },
+    {
+      "path": "frontend/src/brain/objectPickerData.ts"
+    },
+    {
+      "path": "frontend/src/types/api.d.ts"
+    },
+    {
+      "path": "frontend/tests/e2e/project-pages.spec.ts"
+    }
+  ]
+}

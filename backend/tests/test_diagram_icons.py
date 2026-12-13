@@ -17,7 +17,7 @@ import logging
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import tests.helpers  # noqa: F401  -- installs the psycopg2 stub before services import
+import tests.helpers  # noqa: F401  -- installs the psycopg stub before services import
 
 from hypothesis import given
 from hypothesis import strategies as st
@@ -53,6 +53,15 @@ class Normalisation(unittest.TestCase):
         self.assertEqual(_normalise_icon_name("Auto-Scaling-group.svg"), "auto scaling group")
         self.assertEqual(_normalise_icon_name("AWS Lambda"), "lambda")
         self.assertEqual(_normalise_icon_name("Amazon CloudWatch"), "cloudwatch")
+
+    def test_strips_db_engine_and_modifier_prefixes(self):
+        self.assertEqual(_normalise_icon_name("CLOUD SQL FOR POSTGRESQL (PRIMARY)"), "cloud sql")
+        self.assertEqual(_normalise_icon_name("EXTERNAL CLOUD LOAD BALANCING"), "cloud load balancing")
+        self.assertEqual(_normalise_icon_name("MEMORYSTORE FOR REDIS"), "memorystore")
+        self.assertEqual(_normalise_icon_name("Azure DNS"), "dns")
+        self.assertEqual(_normalise_icon_name("Web Application Firewall"), "web application firewall")
+        self.assertEqual(_normalise_icon_name("APPLICATION GATEWAY WAF_V2"), "application gateway waf")
+        self.assertEqual(_normalise_icon_name("AZURE BACKUP / RECOVERY SERVICES VAULT"), "backup recovery services vault")
 
     def test_is_punctuation_and_case_insensitive(self):
         self.assertEqual(_normalise_icon_name("API-Gateway"), _normalise_icon_name("api gateway"))
@@ -140,7 +149,7 @@ class FetchFallsBackLoudly(unittest.IsolatedAsyncioTestCase):
     """Every degraded path must say so; a grey icon must never be silent."""
 
     async def _fetch(self, response, service="Lambda"):
-        with patch.dict("os.environ", {"N8N_WEBHOOK_URL": "https://n8n.example/webhook"}):
+        with patch.dict("os.environ", {"N8N_WEBHOOK_URL": "https://n8n.example/webhook", "DISABLE_ICON_CACHE": "1"}):
             with patch("httpx.AsyncClient", return_value=_client_returning(response)):
                 with self.assertLogs("services.diagram_builder", level="WARNING") as logs:
                     svg = await fetch_icon_from_n8n(service)
@@ -165,7 +174,7 @@ class FetchFallsBackLoudly(unittest.IsolatedAsyncioTestCase):
 
 class FetchSucceeds(unittest.IsolatedAsyncioTestCase):
     async def _fetch(self, response, service):
-        with patch.dict("os.environ", {"N8N_WEBHOOK_URL": "https://n8n.example/webhook"}):
+        with patch.dict("os.environ", {"N8N_WEBHOOK_URL": "https://n8n.example/webhook", "DISABLE_ICON_CACHE": "1"}):
             with patch("httpx.AsyncClient", return_value=_client_returning(response)):
                 return await fetch_icon_from_n8n(service)
 
@@ -186,7 +195,7 @@ class FetchSucceeds(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(svg, "<svg>n</svg>")
 
     async def test_unset_webhook_url_returns_the_placeholder(self):
-        with patch.dict("os.environ", {"N8N_WEBHOOK_URL": ""}):
+        with patch.dict("os.environ", {"N8N_WEBHOOK_URL": "", "DISABLE_ICON_CACHE": "1"}):
             svg = await fetch_icon_from_n8n("Lambda")
         self.assertIn("#cccccc", svg)
 

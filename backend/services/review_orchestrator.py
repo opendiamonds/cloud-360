@@ -63,7 +63,12 @@ def user_can_read_diagram(db: Session, user: User, diagram: UserDiagram) -> bool
         )
         .first()
     )
-    return shared is not None
+    if shared is not None:
+        return True
+    from services.hierarchy_facade import mint_principal
+    from services.project_access import diagram_visible_via_project
+
+    return diagram_visible_via_project(db, mint_principal(user), diagram)
 
 
 def get_accessible_diagram(
