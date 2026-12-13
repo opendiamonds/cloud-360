@@ -141,15 +141,15 @@ test.describe('同源 API 契約', () => {
    * @api POST /api/auth/login -> 200 | 帳密驗證，成功時回 access_token
    * @api GET /api/auth/roles/catalog -> 200 | 公開角色目錄，供註冊頁下拉使用
    * @ui / | 登入頁：帳號／密碼輸入框、「登入系統」按鈕、「申請角色」下拉
-   * @ui /workspace | 工作區：側邊導覽、「架構」按鈕
+   * @ui / | 登入後的入口頁 brain-entry-page
    * @given baseURL 指向 loopback（`localhost` 或 `127.0.0.1`），兩者是同一個服務
    *        的等價位址；非 loopback 的 baseURL 無第二個等價位址，該情況跳過
    * @step 把 baseURL 的主機名換成另一個 loopback 位址並開啟 `/` | 顯示登入頁
    * @step 切換為註冊模式並檢視「申請角色」下拉 | 至少一個選項
-   * @step 切回登入模式，以 admin / admin123 送出登入 | 導向 `/workspace`，不出現連線錯誤
+   * @step 切回登入模式，以 admin / admin123 送出登入 | 停在同一 origin 的入口頁 `/`（brain-entry-page 可見），不出現連線錯誤
    * @pass 從第二個 origin 角色下拉有選項，且能登入成功
    * @story J1
-   * @note 斷言「不出現連線失敗」而不只是「URL 變成 workspace」：跨來源被擋時
+   * @note 斷言「不出現連線失敗」而不只是「URL 變成入口頁」：跨來源被擋時
    *       fetch 丟的是 TypeError，頁面會停在登入頁並顯示連線失敗，兩者要分開看。
    */
   test('從等價的第二個 loopback origin 開站台，登入與角色下拉仍然成立', async ({
@@ -175,7 +175,7 @@ test.describe('同源 API 契約', () => {
     await page.goto(`${alternateOrigin}/`);
     await expect(page.getByRole('button', { name: '登入系統' })).toBeVisible();
 
-    // 先驗註冊模式：登入之後 `/` 會被導向 `/workspace`，就看不到登入頁了。
+    // 先驗註冊模式：登入之後 `/` 會變成入口頁，就看不到登入頁了。
     await page.getByRole('button', { name: '沒有帳號？立即註冊新帳號' }).click();
     const roleSelect = page.locator('select');
     await expect(roleSelect).toBeVisible();
@@ -188,8 +188,11 @@ test.describe('同源 API 契約', () => {
 
     // 跨來源被擋時的實際症狀：停在登入頁並顯示連線失敗。先排除它，再驗成功路徑。
     await expect(page.getByText('連線失敗，請檢查後端是否啟動')).toHaveCount(0);
-    await expect(page).toHaveURL(/\/workspace/);
-    await expect(page.getByRole('button', { name: '架構', exact: true })).toBeVisible();
+    // U14 起登入後的落點是入口頁 `/`（與 entry-page-live／estimate-workspace 的 login 同形）。
+    // 只看「離開 /login」不夠：/waiting-approval、/403 也成立，所以再加正向錨點。
+    await expect(page).not.toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(new RegExp(`^${alternateOrigin}/$`));
+    await expect(page.getByTestId('brain-entry-page')).toBeVisible();
   });
 });
 
