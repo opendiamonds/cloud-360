@@ -398,8 +398,9 @@ async function stageEntryConnected(page: Page): Promise<void> {
 
 /**
  * U16（logical-components §二、N-06）：已連線的入口頁開啟「切換對象」選單。/me 帶 K2 view＋edit；選單的全部
- * /api/hierarchy 請求都在此樁化（隔離層會中止未樁化的 /api 請求）。三個專案：作業對象所在的 17（自有，預設展開、
- * 系統 170）、他人擁有的 18（停用＋說明）、自有的 19。
+ * /api/hierarchy 與架構圖清單請求都在此樁化（隔離層會中止未樁化的 /api 請求）。三個專案：作業對象所在的 17
+ * （自有，預設展開、系統 170）、他人擁有的 18（停用＋說明）、自有的 19。
+ * 261213-brain-entry-ux：選單會再抓 `GET /api/collab/diagrams` 以展開系統下的架構圖層，必須一併樁化。
  */
 async function stagePicker(page: Page, opts: { createStatus?: number } = {}): Promise<void> {
   await page.routeWebSocket(/\/api\/brain\/ws(\?.*)?$/, (ws) => {
@@ -416,6 +417,20 @@ async function stagePicker(page: Page, opts: { createStatus?: number } = {}): Pr
       { ...project(PROJECT_ID + 1, 'a11y-picker-other'), owner_user_id: OTHER_ID },
       project(PROJECT_ID + 2, 'a11y-picker-own-2'),
     ],
+  });
+  // 架構圖層：掛一張在系統 170 下，讓展開後有列可掃；其餘系統為空亦可。
+  await page.route(/\/api\/collab\/diagrams(\?.*)?$/, (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return json(route, 200, [
+      {
+        id: 1701,
+        title: 'a11y-picker-diagram',
+        system_id: SYSTEM_ID,
+        diagram_status: 'ready',
+        is_owner: true,
+        updated_at: '2026-12-13T00:00:00Z',
+      },
+    ]);
   });
   if (opts.createStatus !== undefined) {
     const status = opts.createStatus;
@@ -672,7 +687,7 @@ const SCANS = {
     stage: (page) => stagePicker(page),
     interact: (page) => openPicker(page),
     include: '[data-testid="brain-object-picker"]',
-    ready: ['brain-object-search', 'brain-object-item-170', 'brain-object-not-owned-18', 'brain-object-create-project'],
+    ready: ['brain-object-search', 'brain-object-item-170', 'brain-object-project-18', 'brain-object-create-project'],
     absent: ['brain-object-loading', 'brain-object-error'],
     attrs: [{ testid: 'brain-object-expand-17', name: 'aria-expanded', value: 'true' }],
     pathname: '/',
@@ -1214,10 +1229,10 @@ test.describe('U17 a11y gate', () => {
   });
 
   /**
-   * @purpose 已連線入口頁上開啟的「切換對象」選單（含預設展開的群組與停用的非擁有者群組）通過 WCAG 2.1 AA 自動掃描（U16 OPN-07、N-06）。
+   * @purpose 已連線入口頁上開啟的「切換對象」選單（含預設展開的群組與被分享的專案群組）通過 WCAG 2.1 AA 自動掃描（U16 OPN-07、N-06）。
    * @ui / | 入口頁脈絡列上的切換對象選單 brain-object-picker
    * @given 攔截層同第 20 點；/api/auth/me 另帶 K2 view＋edit；/api/hierarchy 回三個專案（作業對象所在的 17 自有並有系統 170、他人擁有的 18、自有的 19）
-   * @step 點 brain-context-switch-object | 選單內 brain-object-item-170、brain-object-not-owned-18 與「+ 新增專案」可見，專案 17 的展開鈕 aria-expanded 為 true
+   * @step 點 brain-context-switch-object | 選單內 brain-object-item-170、brain-object-project-18 與「+ 新增專案」可見，專案 17 的展開鈕 aria-expanded 為 true
    * @step 以 include 限縮到選單並以 WCAG 2.1 AA 規則集掃描 | 基準清單以外的違規為 0
    * @pass 就緒斷言成立、基準以外違規為 0、隔離記錄為空
    * @story N-9、US9.2

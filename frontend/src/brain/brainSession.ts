@@ -55,8 +55,10 @@ export interface BrainConnection {
   awaitingReply: boolean;
   /** 寫入 LiveRegion 的播報文字（BR93.6、BR98.3）。 */
   announcement: string;
-  sendUserMessage: (text: string) => void;
-  selectCandidate: (groupId: string, candidateId: string | null) => void;
+  /** `options.capability`：入口點選子服務的結構化交辦（261213-brain-entry-ux FR2.2）。 */
+  sendUserMessage: (text: string, options?: SendUserMessageOptions) => void;
+  /** `options.resolveLocally`：導頁型推薦選定後直接視為已處理（伺服器不會再回訊息）。 */
+  selectCandidate: (groupId: string, candidateId: string | null, options?: SelectCandidateOptions) => void;
   correctWorkItem: (workItemId: string) => void;
   setSharingMode: (mode: SharingMode) => void;
   /** 回傳是否真的送出（未 ready 時不送，nfr-design R-05）。 */
@@ -68,6 +70,14 @@ export interface BrainConnection {
    * 新掛點以 `target` 的現值取得初始作業對象（`useTargetSyncCore` 掛載時讀取），不重播事件。
    */
   subscribe: (listeners: ConnectionListeners) => () => void;
+}
+
+export interface SendUserMessageOptions {
+  capability?: 'architecture-design' | 'well-architected-review' | 'cost-finops';
+}
+
+export interface SelectCandidateOptions {
+  resolveLocally?: boolean;
 }
 
 export const BrainSessionContext = createContext<BrainConnection | undefined>(undefined);

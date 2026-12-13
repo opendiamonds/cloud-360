@@ -23,9 +23,11 @@ export const EntryPage = () => {
   const [draft, setDraft] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  const pick = (text: string) => {
-    setDraft(text);
-    inputRef.current?.focus();
+  // 展開中的大功能（FR2）。使用者開始自行輸入就收起（FR4.1：再輸入即取消待選的子服務清單）。
+  const [openGroupId, setOpenGroupId] = useState<string | null>(null);
+  const changeDraft = (value: string) => {
+    setDraft(value);
+    if (value) setOpenGroupId(null);
   };
 
   return (
@@ -43,14 +45,18 @@ export const EntryPage = () => {
       <WorkItemDock />
       <main className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
         <div className="mx-auto flex max-w-3xl flex-col gap-3">
-          <EntryEmptyState onPick={pick} />
+          <EntryEmptyState
+            openGroupId={openGroupId}
+            onOpenGroup={setOpenGroupId}
+            onDismiss={() => inputRef.current?.focus()}
+          />
           <ConversationView />
           <ConnectionNotice />
         </div>
       </main>
       <div className="border-t border-gray-200 bg-white px-4 py-3">
         <div className="mx-auto max-w-3xl">
-          <BrainInput value={draft} onChange={setDraft} inputRef={inputRef} />
+          <BrainInput value={draft} onChange={changeDraft} inputRef={inputRef} />
         </div>
       </div>
     </div>

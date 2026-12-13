@@ -147,9 +147,33 @@ class BrainServer {
 // HTTP 攔截：/api/auth/me 與 /api/hierarchy
 // ---------------------------------------------------------------------------
 
+interface DiagramStub {
+  id: number;
+  title: string;
+  system_id: number | null;
+  diagram_status: 'draft' | 'ready';
+  is_owner: boolean;
+  updated_at: string | null;
+}
+
+const diag = (
+  id: number,
+  systemId: number | null,
+  title: string,
+  status: 'draft' | 'ready' = 'ready',
+): DiagramStub => ({
+  id,
+  title,
+  system_id: systemId,
+  diagram_status: status,
+  is_owner: true,
+  updated_at: '2026-12-13T00:00:00Z',
+});
+
 interface Hierarchy {
   projects: ProjectStub[];
   systems: Record<number, SystemStub[]>;
+  diagrams: DiagramStub[];
   projectsStatus: number;
   /** 依呼叫次序（0 起）決定專案清單回應前的延遲與內容覆寫。 */
   projectsHook?: (call: number) => Promise<ProjectStub[] | void> | void;
@@ -193,6 +217,7 @@ async function setup(page: Page, opts: SetupOptions = {}): Promise<Harness> {
   const hier: Hierarchy = {
     projects: [],
     systems: {},
+    diagrams: [],
     projectsStatus: 200,
     systemsStatus: {},
     postProjectStatus: 200,
@@ -300,6 +325,12 @@ async function setup(page: Page, opts: SetupOptions = {}): Promise<Harness> {
     hier.nextSystemId += 1;
     hier.systems = { ...hier.systems, [pid]: [...(hier.systems[pid] ?? []), created] };
     return json(route, 200, created);
+  });
+  await page.route(/\/api\/collab\/diagrams(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') {
+      return json(route, 200, {});
+    }
+    return json(route, 200, hier.diagrams);
   });
   await page.route('**/api/collab/workspace/bootstrap', (route) => json(route, 200, { diagram: null, messages: [] }));
   await page.route('https://embed.diagrams.net/**', (route) =>
@@ -421,6 +452,50 @@ test.describe('U16 object picker', () => {
     await page.goto('/workspace');
     await expect(page.getByTestId('brain-context-name-project')).toHaveAttribute('data-id', '7');
     await expect(page.getByTestId('brain-context-name-system')).toHaveAttribute('data-id', '70');
+  });
+
+  /**
+   * @purpose 系統下可再展開架構圖層；選定圖後脈絡列顯示專案／系統／架構圖三層（作業對象可直接指定到圖）。
+   * @ui / | brain-object-expand-system-*、brain-object-diagram-*、brain-context-name-diagram
+   * @given 專案 1／系統 1；ready 圖 1 與 draft 圖 2 皆掛在系統 1
+   * @step 展開專案與系統 | 看到 GCP架構圖 與標「（草稿）」的列
+   * @step 點 GCP架構圖 | 送出 diagramId:'1'；回推後脈絡列三層 data-id 為 1／1／1
+   * @pass 可從切換對象直接指定架構圖
+   * @story US9.2
+   */
+  test('選架構圖後脈絡列顯示三層作業對象', async ({ page }) => {
+    const h = await setup(page, {
+      hierarchy: {
+        projects: [proj(1, '測試')],
+        systems: { 1: [sys(1, 1, '訂票系統')] },
+        diagrams: [
+          diag(1, 1, 'GCP架構圖', 'ready'),
+          diag(2, 1, '我想做「架構設計 架構圖', 'draft'),
+        ],
+      },
+    });
+    h.server.echo = false;
+    h.server.names = { p1: '測試', s1: '訂票系統', d1: 'GCP架構圖' };
+    await gotoReady(page);
+    await openPicker(page);
+    await page.getByTestId('brain-object-expand-1').click();
+    await page.getByTestId('brain-object-expand-system-1').click();
+    await expect(page.getByTestId('brain-object-diagram-1')).toHaveText('GCP架構圖');
+    await expect(page.getByTestId('brain-object-diagram-2')).toContainText('（草稿）');
+    await page.getByTestId('brain-object-diagram-1').click();
+    await expect.poll(() => h.server.framesOf('set_work_target').length).toBe(1);
+    expect(h.server.framesOf('set_work_target')[0].payload).toEqual({
+      projectId: '1',
+      systemId: '1',
+      diagramId: '1',
+      segment: 'shared',
+    });
+    h.server.shared = { pid: '1', sid: '1', did: '1' };
+    h.server.send(h.server.targetFrame('shared'));
+    await expect(page.getByTestId('brain-context-name-project')).toHaveAttribute('data-id', '1');
+    await expect(page.getByTestId('brain-context-name-system')).toHaveAttribute('data-id', '1');
+    await expect(page.getByTestId('brain-context-name-diagram')).toHaveAttribute('data-id', '1');
+    await expect(page.getByTestId('brain-context-name-diagram')).toHaveText('GCP架構圖');
   });
 
   /**
@@ -563,41 +638,43 @@ test.describe('U16 object picker', () => {
   });
 
   /**
-   * @purpose 非擁有者的專案照列但不可選：停用、附說明、點擊不送訊框，且群組旁沒有「+ 新增系統」；自有專案可選且有入口（BR13.2、BR14.3、OPN-12）。
-   * @ui / | brain-object-project-5、brain-object-not-owned-5、brain-object-item-50、brain-object-create-system-7
-   * @given 專案 5（他人擁有，系統 50）與自有專案 7；具 K2 edit
-   * @step 開啟選單並展開專案 5 | 專案 5 與系統 50 的 data-selectable=false、aria-disabled=true，說明「大腦目前只能以你建立的專案為作業對象」可見
-   * @step 點專案 5 與系統 50 | set_work_target 0 則，選單仍開
-   * @step 檢視建立入口 | 專案 5 旁沒有「+ 新增系統」，專案 7 旁有
-   * @pass 停用、不送出、入口與可選性一致
+   * @purpose 被分享（非自己建立）的專案與其下系統可被選為作業對象；「+ 新增系統」只看 K2 edit，與擁有者無關（261213-brain-entry-ux FR3.1／FR3.3，取代 BR13.2 的擁有者鎖）。
+   * @ui / | brain-object-project-5、brain-object-item-50、brain-object-create-system-5、brain-object-create-system-7
+   * @given 專案 5（他人擁有、分享給我，系統 50）與自有專案 7；具 K2 edit
+   * @step 開啟選單並展開專案 5 | 專案 5 與系統 50 的 data-selectable=true、沒有 aria-disabled，且沒有「大腦目前只能以你建立的專案為作業對象」說明
+   * @step 點專案 5 | set_work_target 1 則，projectId=5、systemId=null，選單收起
+   * @step 重開選單、展開專案 5 並點系統 50 | 第 2 則 set_work_target，projectId=5、systemId=50
+   * @step 檢視建立入口 | 專案 5 與專案 7 旁都有「+ 新增系統」
+   * @pass 被分享專案可選、可建立入口與可選性一致
    * @story US9.2
-   * @note 擋的是「建立入口另寫一份方向相反的比較」（突變 M2）。
+   * @note 擋的是「把擁有者鎖加回 selectable」（FR3 回歸）；無 K2 edit 時入口消失由另一案例把關。
    */
-  test('非擁有者專案照列但不可選且無新增系統入口', async ({ page }) => {
+  test('被分享專案可選為作業對象且與自有專案一致', async ({ page }) => {
     const h = await setup(page, {
       hierarchy: {
-        projects: [proj(5, `${M}-他人專案`, OTHER_ID), proj(7, `${M}-專案七`)],
-        systems: { 5: [sys(50, 5, `${M}-他人系統`)], 7: [] },
+        projects: [proj(5, `${M}-被分享專案`, OTHER_ID), proj(7, `${M}-專案七`)],
+        systems: { 5: [sys(50, 5, `${M}-被分享系統`)], 7: [] },
       },
     });
     await gotoReady(page);
     await openPicker(page);
     await page.getByTestId('brain-object-expand-5').click();
     for (const id of ['brain-object-project-5', 'brain-object-item-50']) {
-      await expect(page.getByTestId(id)).toHaveAttribute('data-selectable', 'false');
-      await expect(page.getByTestId(id)).toHaveAttribute('aria-disabled', 'true');
+      await expect(page.getByTestId(id)).toHaveAttribute('data-selectable', 'true');
+      await expect(page.getByTestId(id)).not.toHaveAttribute('aria-disabled', 'true');
     }
-    await expect(page.getByTestId('brain-object-not-owned-5')).toHaveText('大腦目前只能以你建立的專案為作業對象');
-    // aria-disabled 的列 Playwright 視為不可啟用，故以 force 點擊（實際送出點擊事件）並另以鍵盤 Enter 觸發一次。
-    await page.getByTestId('brain-object-project-5').click({ force: true });
-    await page.getByTestId('brain-object-item-50').click({ force: true });
-    await page.getByTestId('brain-object-item-50').focus();
-    await page.keyboard.press('Enter');
-    await expect(picker(page)).toBeVisible();
-    expect(h.server.framesOf('set_work_target')).toHaveLength(0);
-    await expect(page.getByTestId('brain-object-create-system-5')).toHaveCount(0);
+    await expect(page.getByTestId('brain-object-not-owned-5')).toHaveCount(0);
+    await expect(page.getByTestId('brain-object-create-system-5')).toBeVisible();
     await expect(page.getByTestId('brain-object-create-system-7')).toBeVisible();
-    await expect(page.getByTestId('brain-object-project-7')).toHaveAttribute('data-selectable', 'true');
+    await page.getByTestId('brain-object-project-5').click();
+    await expect.poll(() => h.server.framesOf('set_work_target').length).toBe(1);
+    expect(h.server.framesOf('set_work_target')[0].payload).toMatchObject({ projectId: '5', systemId: null });
+    await openPicker(page);
+    const expand = page.getByTestId('brain-object-expand-5');
+    if ((await expand.getAttribute('aria-expanded')) !== 'true') await expand.click();
+    await page.getByTestId('brain-object-item-50').click();
+    await expect.poll(() => h.server.framesOf('set_work_target').length).toBe(2);
+    expect(h.server.framesOf('set_work_target')[1].payload).toMatchObject({ projectId: '5', systemId: '50' });
   });
 
   /**

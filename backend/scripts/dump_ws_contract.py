@@ -108,7 +108,9 @@ CLIENT_TYPE_ENUM = "WsClientMessageType"
 CLIENT_FIELD_WHITELIST: dict[str, frozenset[str]] = {
     "WsClientEnvelope": frozenset({"v", "type", "payload"}),
     "HelloPayload": frozenset({"v"}),
-    "UserMessagePayload": frozenset({"text", "page"}),
+    # 261213-brain-entry-ux FR2.2：`capability` 是**封閉能力集合**的字面值（不是身分、不是 turnId），
+    # 用於入口點選的結構化交辦；伺服器仍以連線上的 principal 檢查權限。
+    "UserMessagePayload": frozenset({"text", "page", "capability"}),
     "SelectClarifyCandidatePayload": frozenset({"candidateId"}),
     "CorrectWorkItemPayload": frozenset({"workItemId"}),
     "SetSharingModePayload": frozenset({"mode", "scope"}),

@@ -236,19 +236,18 @@ test.describe('project access', () => {
     await expect(page.getByTestId('project-list-row-7')).toBeVisible();
   });
 
-  test('入口提示詞只列有 agent 的功能，點了填入不送出', async ({ page }) => {
+  test('入口大功能卡片只列有權限的頂層功能，點了展開子服務不送出', async ({ page }) => {
     await setup(page);
     await page.goto('/');
     await expect(page.getByText('你好，想請大腦幫你做什麼？')).toBeVisible();
     await expect(page.getByTestId('brain-feature-buttons')).toHaveCount(0);
-    await expect(page.getByTestId('brain-empty-card-architecture')).toContainText(
-      '幫我畫一張電商網站的雲端架構圖',
-    );
-    await expect(page.getByTestId('brain-empty-card-review')).toHaveCount(0);
-    await expect(page.getByTestId('brain-empty-card-cost')).toHaveCount(0);
-    await expect(page.getByTestId('brain-empty-card-terraform')).toHaveCount(0);
+    await expect(page.getByTestId('brain-empty-card-architecture')).toHaveText('架構');
+    await expect(page.getByTestId('brain-empty-card-projects')).toHaveCount(0);
+    await expect(page.getByTestId('brain-empty-card-admin')).toHaveCount(0);
     await page.getByTestId('brain-empty-card-architecture').click();
-    await expect(page.getByTestId('brain-input')).toHaveValue('幫我畫一張電商網站的雲端架構圖');
+    await expect(page.getByTestId('brain-subservice-architecture-design')).toHaveText('架構設計');
+    await expect(page.getByTestId('brain-subservice-architecture-review')).toHaveCount(0);
+    await expect(page.getByTestId('brain-input')).toHaveValue('');
     await expect(page).toHaveURL(/\/$/);
   });
 

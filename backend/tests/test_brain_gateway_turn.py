@@ -194,9 +194,9 @@ class DispatchTest(_Base):
 class ClarifyTest(_Base):
     def test_intent_clarify_select_and_none(self):
         """
-        @purpose 低於門檻送 clarify(kind=intent)；選定候選後沿用同一 turnId 交辦並以 done 結束；選「都不是」安靜結束，不送任何訊息。
+        @purpose 低於門檻送 clarify(kind=recommend，261213-brain-entry-ux)；選定候選後沿用同一 turnId 交辦並以 done 結束；選「都不是」安靜結束，不送任何訊息。
         @given 第一句、第二句皆低信心
-        @step 送第一句 | clarify，kind=intent，候選 c1
+        @step 送第一句 | clarify，kind=recommend，候選 c1（架構設計）
         @step 選 c1 | 收到 work_items、token、done，token 與 done 的 turnId 等於 clarify 的 turnId
         @step 送第二句後選 null | 之後沒有任何訊息（無 work_target、work_items、終止事件）
         @pass 兩條路徑皆符合 AC1.2.2／AC1.2.3
@@ -207,7 +207,9 @@ class ClarifyTest(_Base):
             hello(ws)
             user_message(ws, "弄一下")
             clarify = read_turn(ws)[-1]
-            self.assertEqual((clarify["type"], clarify["payload"]["kind"]), ("clarify", "intent"))
+            # 261213-brain-entry-ux FR4：低信心自由文改回「最多三個功能推薦」（kind=recommend），候選 id 沿用路由候選。
+            self.assertEqual((clarify["type"], clarify["payload"]["kind"]), ("clarify", "recommend"))
+            self.assertEqual([c["label"] for c in clarify["payload"]["candidates"]], ["架構設計"])
             ws.send_json({"v": 1, "type": "select_clarify_candidate", "payload": {"candidateId": "c1"}})
             rest = read_turn(ws)
             self.assertEqual(types_of(rest), ["work_items", "token", "done"])

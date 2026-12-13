@@ -4,6 +4,7 @@ import { useAuth } from '../context/auth-context';
 import { useLayoutNav } from './NavChromeContext';
 import { canSeeMemoryEntry } from '../memory/memoryEntry';
 import { IAC_GROUP_LABEL, IAC_NAV_ITEMS } from '../iac/iacNav';
+import { FEATURE_GROUPS, canSeeService } from '../nav/featureGroups';
 
 export const Sidebar: React.FC = () => {
   const { user, logout, can, canArch, isAuthenticated } = useAuth();
@@ -17,10 +18,16 @@ export const Sidebar: React.FC = () => {
   };
 
   // 細項三旗標皆未勾選 → 不顯示該功能（can/canArch 的 view 已含 edit／review）
-  const showArchWorkspace = canArch('view');
-  const showAssessment = can('A3', 'view');
-  const showCost = can('C1', 'view');
-  const iacItems = IAC_NAV_ITEMS.filter((item) => can(item.storyId, 'view'));
+  // 架構／成本／基礎建設三組的可見判定與入口頁共用 `nav/featureGroups.ts`（NFR4），不在此另寫一份。
+  const perms = { can, canArch };
+  const visible = (id: string) => {
+    const service = FEATURE_GROUPS.flatMap((group) => group.services).find((item) => item.id === id);
+    return service ? canSeeService(service, perms) : false;
+  };
+  const showArchWorkspace = visible('architecture-design');
+  const showAssessment = visible('architecture-review');
+  const showCost = visible('cost-analysis');
+  const iacItems = IAC_NAV_ITEMS.filter((item) => visible(`iac-${item.step}`));
   const showIac = iacItems.length > 0;
   const showUsersAdmin = can('J3a', 'view');
   const showMatrixAdmin = can('J3b', 'view');

@@ -1005,13 +1005,15 @@ class WorkOrchestrator:
 
     # -- 目標圖解析 ------------------------------------------------------
 
-    async def _list_system_diagrams(self, ctx: _Ctx, item: dict, system_id: int) -> list:
+    async def _list_system_diagrams(
+        self, ctx: _Ctx, item: dict, system_id: int, *, include_drafts: bool
+    ) -> list:
         def read(principal, db):
-            # 261116-brain-create-diagram ADR-005：工作編排選圖屬「判斷底下有沒有圖」，
-            # 包含草稿（作業對象是草稿時要能接著畫，FR6.3）。回傳四元組
-            # (diagram_id, title, diagram_status, updated_at)，下游只取 diagram_id。
+            # 261116-brain-create-diagram ADR-005：`include_drafts` 由呼叫端明示。
+            # 架構設計要能接著畫草稿（FR6.3）→ True；架構檢視／成本只用已完成圖 → False
+            # （草稿本來就會被評核拒絕，混算會把「一張 ready + 一張 draft」誤判成多張）。
             rows = self._hierarchy_factory(db).list_diagrams_of_system(
-                principal, system_id=system_id, include_drafts=True
+                principal, system_id=system_id, include_drafts=include_drafts
             )
             return [(diagram_id, title, status, updated_at) for diagram_id, title, status, updated_at in rows]
 
@@ -1032,7 +1034,11 @@ class WorkOrchestrator:
             return plan.diagram_id
         if plan.kind == R.TARGET_NONE:
             raise _Failed(R.PHRASES["no_target"], "target_unresolved")
-        diagrams = await self._list_system_diagrams(ctx, item, plan.system_id)
+        # 架構設計含草稿；架構檢視只認已完成圖。
+        include_drafts = item.get("capability") == R.CAP_ARCHITECTURE
+        diagrams = await self._list_system_diagrams(
+            ctx, item, plan.system_id, include_drafts=include_drafts
+        )
         diagram_id, error = R.pick_single_diagram(diagrams)
         if error is not None:
             raise _Failed(R.PHRASES[error], "target_unresolved")
@@ -1044,7 +1050,10 @@ class WorkOrchestrator:
             return {plan.diagram_id}
         if plan.kind == R.TARGET_NONE:
             raise _Failed(R.PHRASES["no_target"], "target_unresolved")
-        diagrams = await self._list_system_diagrams(ctx, item, plan.system_id)
+        # 成本分析同樣只看已完成圖（草稿沒有可用估價脈絡）。
+        diagrams = await self._list_system_diagrams(
+            ctx, item, plan.system_id, include_drafts=False
+        )
         if not diagrams:
             raise _Failed(R.PHRASES["system_no_diagram"], "target_unresolved")
         return {int(d[0]) for d in diagrams}

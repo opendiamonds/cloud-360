@@ -1,19 +1,19 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth } from '../../context/auth-context';
 import { useBrainSession, type WorkTargetIds } from '../../brain/brainSession';
-import { fetchProjects, fetchSystems } from '../../brain/objectPickerData';
+import { fetchDiagrams, fetchProjects, fetchSystems } from '../../brain/objectPickerData';
 import {
   currentRowKey,
   filterGroups,
-  isOwnedByMe,
   normalize,
   PICKER_WIDTH_PX,
   rowKey,
+  targetIdsForDiagram,
   targetIdsForProject,
   targetIdsForSystem,
   type SystemsEntry,
 } from '../../brain/objectPickerModel';
-import { ApiError, type ProjectOut, type SystemOut } from '../../projects/projectsApi';
+import { ApiError, type MyDiagram, type ProjectOut, type SystemOut } from '../../projects/projectsApi';
 import { createFanoutQueue, FanoutCancelled, type FanoutQueue } from '../../projects/fanoutQueue';
 import { ObjectPickerGroup } from './ObjectPickerGroup';
 import { ObjectPickerCreateForm } from './ObjectPickerCreateForm';
@@ -104,7 +104,9 @@ export const ObjectPicker: React.FC<ObjectPickerProps> = ({ onClose, anchorRef, 
   const [projectsState, setProjectsState] = useState<ProjectsState>({ status: 'loading' });
   const [reloadKey, setReloadKey] = useState(0);
   const [systemsByProject, setSystemsByProject] = useState<ReadonlyMap<number, SystemsEntry>>(() => new Map());
+  const [diagrams, setDiagrams] = useState<readonly MyDiagram[]>([]);
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
+  const [expandedSystems, setExpandedSystems] = useState<ReadonlySet<number>>(() => new Set());
   const [backfillBusy, setBackfillBusy] = useState(false);
   const [query, setQuery] = useState('');
   const [openForm, setOpenForm] = useState<OpenForm>(null);
@@ -203,19 +205,35 @@ export const ObjectPicker: React.FC<ObjectPickerProps> = ({ onClose, anchorRef, 
   );
 
   // 專案清單：身分確認後抓 1 次；目前作業對象所在專案預設展開並抓其系統（N-02 第 1 點）。
+  // 架構圖清單同一次開啟抓 1 次，掛在系統下展開（避免每系統各打一發）。
   const identityOk = identity === 'ok';
   useEffect(() => {
     if (!identityOk) return;
     let cancelled = false;
+    void fetchDiagrams(authToken).then(
+      (rows) => {
+        if (!cancelled && mountedRef.current) setDiagrams(rows);
+      },
+      () => {
+        if (!cancelled && mountedRef.current) setDiagrams([]);
+      }
+    );
     fetchProjects(authToken)
       .then((projects) => {
         if (cancelled || !mountedRef.current) return;
         setProjectsState({ status: 'loaded', projects });
         const pid = targetRef.current?.projectId ?? null;
+        const sid = targetRef.current?.systemId ?? null;
         const current = pid === null ? undefined : projects.find((p) => String(p.id) === pid);
         if (current) {
           setExpanded((prev) => new Set(prev).add(current.id));
           void ensureSystems(current.id);
+        }
+        if (sid !== null) {
+          const systemId = Number(sid);
+          if (Number.isInteger(systemId) && systemId > 0) {
+            setExpandedSystems((prev) => new Set(prev).add(systemId));
+          }
         }
         // R-01：使用者在清單回來之前已輸入非空字串——此刻才是「清單已載入且搜尋非空」成立的時點。
         if (!backfillStartedRef.current && normalize(queryRef.current) !== '') startBackfill(projects);
@@ -236,7 +254,9 @@ export const ObjectPicker: React.FC<ObjectPickerProps> = ({ onClose, anchorRef, 
     queueHolder.current.queue?.cancel();
     queueHolder.current.queue = null;
     setSystemsByProject(new Map());
+    setDiagrams([]);
     setExpanded(new Set());
+    setExpandedSystems(new Set());
     setBackfillBusy(false);
     setProjectsState({ status: 'loading' });
     setReloadKey((k) => k + 1);
@@ -261,6 +281,16 @@ export const ObjectPicker: React.FC<ObjectPickerProps> = ({ onClose, anchorRef, 
       return next;
     });
     if (opening) void ensureSystems(pid);
+  };
+
+  const toggleSystemExpand = (systemId: number) => {
+    setSwitchError(null);
+    setExpandedSystems((prev) => {
+      const next = new Set(prev);
+      if (next.has(systemId)) next.delete(systemId);
+      else next.add(systemId);
+      return next;
+    });
   };
 
   // 選定（BR11.2／BR11.3）：不本地改脈絡列；回 true 即關閉，回 false 就地顯示並播報（D-03：不重抓）。
@@ -354,12 +384,12 @@ export const ObjectPicker: React.FC<ObjectPickerProps> = ({ onClose, anchorRef, 
   }, [onClose, anchorRef]);
 
   // ---- 衍生值 ----
-  const filtered = filterGroups(projects, systemsByProject, query);
+  const filtered = filterGroups(projects, systemsByProject, query, diagrams);
   const searching = normalize(query) !== '';
   const matchedCount = filtered.filter((g) => g.matched).length;
   const noMatch = projectsState.status === 'loaded' && projects.length > 0 && searching && matchedCount === 0 && !backfillBusy;
   const currentKey = currentRowKey(target);
-  // 搜尋中：命中系統的群組自動展開；補抓失敗的群組也展開，使其錯誤與重試看得到（N-02 第 3 點）。
+  // 搜尋中：命中系統／架構圖的群組自動展開；補抓失敗的群組也展開，使其錯誤與重試看得到（N-02 第 3 點）。
   // 不寫回 expanded，清空搜尋即回到搜尋前的展開狀態。
   const isExpanded = (pid: number, systemHit: boolean) =>
     expanded.has(pid) || (searching && (systemHit || systemsByProject.get(pid)?.status === 'error'));
@@ -367,7 +397,15 @@ export const ObjectPicker: React.FC<ObjectPickerProps> = ({ onClose, anchorRef, 
   const visibleRowKeys: string[] = [];
   for (const g of filtered) {
     visibleRowKeys.push(rowKey('p', g.project.id));
-    if (isExpanded(g.project.id, g.systemHit)) for (const s of g.systems) visibleRowKeys.push(rowKey('s', s.id));
+    if (!isExpanded(g.project.id, g.systemHit)) continue;
+    for (const s of g.systems) {
+      visibleRowKeys.push(rowKey('s', s.id));
+      const sysOpen = expandedSystems.has(s.id) || g.diagramHitSystemIds.has(s.id);
+      if (!sysOpen) continue;
+      for (const d of diagrams) {
+        if (d.system_id === s.id) visibleRowKeys.push(rowKey('d', d.id));
+      }
+    }
   }
   const effectiveActive = activeKey !== null && visibleRowKeys.includes(activeKey) ? activeKey : (visibleRowKeys[0] ?? null);
 
@@ -476,7 +514,7 @@ export const ObjectPicker: React.FC<ObjectPickerProps> = ({ onClose, anchorRef, 
         type="search"
         data-testid="brain-object-search"
         aria-label="搜尋作業對象"
-        placeholder="搜尋專案或系統"
+        placeholder="搜尋專案、系統或架構圖"
         value={query}
         onChange={(e) => onSearch(e.target.value)}
         className="w-full rounded border border-gray-300 px-2 py-1 text-sm"
@@ -548,22 +586,27 @@ export const ObjectPicker: React.FC<ObjectPickerProps> = ({ onClose, anchorRef, 
       )}
 
       {identity === 'ok' && projectsState.status === 'loaded' && filtered.length > 0 && (
-        <ul aria-label="專案與系統" aria-busy={backfillBusy ? 'true' : undefined} data-testid="brain-object-list">
+        <ul aria-label="專案、系統與架構圖" aria-busy={backfillBusy ? 'true' : undefined} data-testid="brain-object-list">
           {filtered.map((g) => {
-            const owned = userId !== null && isOwnedByMe(g.project, userId);
             const pid = g.project.id;
             return (
               <ObjectPickerGroup
                 key={pid}
                 group={g}
                 expanded={isExpanded(pid, g.systemHit)}
-                selectable={owned}
-                canCreateSystem={owned && canEdit}
+                // 261213-brain-entry-ux FR3：清單本來就是「自建 ∪ 被分享」（`listUsableProjects`），整份都可選為作業對象；
+                // 不再因「非擁有者」鎖住。「+ 新增系統」只看 K2 edit（伺服器的 `caller_may_edit` 同一判定）。
+                selectable
+                canCreateSystem={canEdit}
                 currentKey={currentKey}
                 activeKey={effectiveActive}
+                diagrams={diagrams}
+                expandedSystems={expandedSystems}
                 onPickProject={(p) => pick(targetIdsForProject(p))}
                 onPickSystem={(s) => pick(targetIdsForSystem(s))}
+                onPickDiagram={(d, projectId) => pick(targetIdsForDiagram(d, projectId))}
                 onToggleExpand={toggleExpand}
+                onToggleSystemExpand={toggleSystemExpand}
                 onRetrySystems={retrySystems}
                 onOpenCreateSystem={(id) => openCreate({ kind: 'system', projectId: id })}
                 onRowFocus={setActiveKey}

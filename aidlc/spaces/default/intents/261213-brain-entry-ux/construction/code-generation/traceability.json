@@ -1,0 +1,110 @@
+{
+  "intent": "261213-brain-entry-ux",
+  "version": 1,
+  "requirements": {
+    "FR1": {
+      "title": "入口大功能卡片（與側欄同源）",
+      "code": [
+        "frontend/src/nav/featureGroups.ts",
+        "frontend/src/components/Sidebar.tsx",
+        "frontend/src/components/brain/EntryEmptyState.tsx",
+        "frontend/src/pages/EntryPage.tsx"
+      ],
+      "tests": [
+        "frontend/tests/e2e/brain-entry-ux.spec.ts#入口只列有權限的大功能並展開子服務",
+        "frontend/tests/e2e/brain-entry-ux.spec.ts#子服務清單只含有權限的項目",
+        "frontend/tests/e2e/entry-page.spec.ts#空狀態大功能卡片依權限顯示且點擊不送出",
+        "frontend/tests/e2e/project-access.spec.ts#入口大功能卡片只列有權限的頂層功能，點了展開子服務不送出",
+        "backend/tests/test_brain_entry_recommend.py#NavDriftTest"
+      ]
+    },
+    "FR2": {
+      "title": "子服務清單、交辦與導頁",
+      "code": [
+        "frontend/src/components/brain/EntryEmptyState.tsx",
+        "frontend/src/components/brain/ClarifyCandidates.tsx",
+        "frontend/src/brain/useBrainConnection.ts",
+        "frontend/src/brain/brainSession.ts",
+        "backend/services/brain_gateway.py",
+        "backend/services/brain_ws_contract.py",
+        "ws-contract.json",
+        "frontend/src/types/ws-contract.d.ts"
+      ],
+      "tests": [
+        "frontend/tests/e2e/brain-entry-ux.spec.ts#點可交辦子服務送出結構化 capability",
+        "frontend/tests/e2e/brain-entry-ux.spec.ts#基礎建設子服務導向對應頁面",
+        "frontend/tests/e2e/brain-entry-ux.spec.ts#回絕或開始輸入都會收起子服務清單",
+        "backend/tests/test_brain_entry_recommend.py#GatewayRecommendTest.test_entry_pick_skips_routing_and_dispatches_the_capability",
+        "backend/tests/test_brain_entry_recommend.py#GatewayRecommendTest.test_entry_pick_without_the_story_is_refused_without_dispatch",
+        "backend/tests/test_brain_entry_recommend.py#GatewayRecommendTest.test_entry_pick_rejects_a_capability_outside_the_closed_set"
+      ]
+    },
+    "FR3": {
+      "title": "切換對象含被分享專案",
+      "code": [
+        "backend/services/hierarchy_service.py",
+        "backend/services/hierarchy_facade.py",
+        "frontend/src/components/brain/ObjectPicker.tsx",
+        "frontend/src/components/brain/ObjectPickerGroup.tsx"
+      ],
+      "tests": [
+        "backend/tests/test_hierarchy_shared_project.py",
+        "frontend/tests/e2e/brain-entry-ux.spec.ts#被分享專案與系統可選為作業對象",
+        "frontend/tests/e2e/object-picker.spec.ts#被分享專案可選為作業對象且與自有專案一致",
+        "frontend/tests/e2e/a11y.spec.ts#21 切換對象選單預設態"
+      ]
+    },
+    "FR4": {
+      "title": "自行輸入推薦（最多三個）",
+      "code": [
+        "backend/services/brain_entry_services.py",
+        "backend/services/brain_gateway.py",
+        "frontend/src/components/brain/ClarifyCandidates.tsx",
+        "frontend/src/brain/testing/wsFrames.ts"
+      ],
+      "tests": [
+        "backend/tests/test_brain_entry_recommend.py#RecommendPureTest",
+        "backend/tests/test_brain_entry_recommend.py#RecommendPropertyTest",
+        "backend/tests/test_brain_entry_recommend.py#GatewayRecommendTest",
+        "backend/tests/test_brain_gateway_turn.py#ClarifyTest.test_intent_clarify_select_and_none",
+        "frontend/tests/e2e/brain-entry-ux.spec.ts#自行輸入得到最多三個推薦並可選定",
+        "frontend/tests/e2e/brain-entry-ux.spec.ts#推薦的導頁項直接前往該頁"
+      ]
+    },
+    "NFR1": {
+      "title": "e2e 攔截 /api 與 WS",
+      "code": ["frontend/tests/e2e/brain-entry-ux.spec.ts"],
+      "tests": ["frontend/tests/e2e/brain-entry-ux.spec.ts"]
+    },
+    "NFR3": {
+      "title": "Property-based testing（ADR-0006）",
+      "code": ["backend/services/brain_entry_services.py"],
+      "tests": ["backend/tests/test_brain_entry_recommend.py#RecommendPropertyTest"]
+    },
+    "NFR4": {
+      "title": "入口與側欄同一權限判定",
+      "code": ["frontend/src/nav/featureGroups.ts", "frontend/src/components/Sidebar.tsx"],
+      "tests": [
+        "backend/tests/test_brain_entry_recommend.py#NavDriftTest",
+        "frontend/tests/e2e/entry-page.spec.ts#Sidebar 入口置頂並帶 aria-current",
+        "frontend/tests/e2e/brain-entry-ux.spec.ts#子服務清單只含有權限的項目"
+      ]
+    },
+    "NFR5": {
+      "title": "日誌可區分 delegate／navigate／recommend，且不含使用者原文",
+      "code": ["backend/services/brain_gateway.py"],
+      "tests": [
+        "backend/tests/test_brain_entry_recommend.py#GatewayRecommendTest.test_recommend_pick_of_a_navigate_service_ends_silently_and_logs_navigate",
+        "backend/tests/test_brain_entry_recommend.py#GatewayRecommendTest.test_entry_pick_skips_routing_and_dispatches_the_capability"
+      ]
+    }
+  },
+  "not_applicable": {
+    "data_model": "不改 schema／seed",
+    "rest_endpoints": "未新增或修改 REST；openapi.json 不需同步，僅 WS 契約（ws-contract.json）加可選欄位"
+  },
+  "verification": {
+    "backend_full_suite": "1771 tests OK",
+    "frontend": "tsc -b、lint、check:ws-types、check:types 通過；Playwright 攔截層案例通過（iac-workspace／regression 需真實後端，未於本機執行）"
+  }
+}

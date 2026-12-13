@@ -47,6 +47,8 @@ import type {
   BrainConnection,
   ConnectionListeners,
   ConnectionStatus,
+  SelectCandidateOptions,
+  SendUserMessageOptions,
   WorkTargetIds,
 } from './brainSession';
 import type { components } from '../types/ws-contract';
@@ -423,12 +425,17 @@ export function useBrainConnection(page: BrainPage, { enabled, assistantSurface 
   }, []);
 
   const sendUserMessage = useCallback(
-    (text: string) => {
+    (text: string, options?: SendUserMessageOptions) => {
       const trimmed = text.trim();
       if (!trimmed) return;
       const connId = connIdRef.current;
       // page 帶送出當下的路由推導值（每則訊息各自帶，閘道據此決定段）。
-      if (!connId || !sendFrame(clientFrame('user_message', { text, page }))) return;
+      // capability（261213-brain-entry-ux FR2.2）：入口點選子服務時的結構化交辦，閘道不再猜意圖；一般輸入不帶。
+      // 契約把 capability 預設為 null（省略即可）；一般輸入不送此欄位，維持既有訊框形狀。
+      const payload = (
+        options?.capability ? { text, page, capability: options.capability } : { text, page }
+      ) as Schemas['UserMessagePayload'];
+      if (!connId || !sendFrame(clientFrame('user_message', payload))) return;
       const id = nextLocalId('user');
       lastSentRef.current = { kind: 'user_message', userItemId: id, answered: false };
       // 使用者輪次打上連線 id，供卸載或斷線時轉 interrupted（BR93.7、BR92.7）。
@@ -439,10 +446,12 @@ export function useBrainConnection(page: BrainPage, { enabled, assistantSurface 
   );
 
   const selectCandidate = useCallback(
-    (groupId: string, candidateId: string | null) => {
+    (groupId: string, candidateId: string | null, options?: SelectCandidateOptions) => {
       if (!sendFrame(clientFrame('select_clarify_candidate', { candidateId }))) return;
       lastSentRef.current = { kind: 'select_clarify_candidate', userItemId: null, answered: false };
-      dispatch({ type: 'clarifyState', id: groupId, state: candidateId === null ? 'dismissed' : 'picking', pickedId: candidateId });
+      // 導頁型推薦（FR2.3）：伺服器只記錄、不再回任何訊息，所以不能停在 picking 等回覆，直接視為已處理。
+      const next = candidateId === null ? 'dismissed' : options?.resolveLocally ? 'resolved' : 'picking';
+      dispatch({ type: 'clarifyState', id: groupId, state: next, pickedId: candidateId });
     },
     [dispatch, sendFrame],
   );

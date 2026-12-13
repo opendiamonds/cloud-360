@@ -91,5 +91,13 @@
     "scope": "classic",
     "status": "in-flight",
     "request": "620cd69e"
+  },
+  {
+    "uuid": "01a26e23-9d66-7160-8f34-15490055ee2f",
+    "slug": "brain-entry-ux",
+    "dirName": "261213-brain-entry-ux",
+    "scope": "bugfix",
+    "status": "in-flight",
+    "request": "b4aa42db"
   }
 ]

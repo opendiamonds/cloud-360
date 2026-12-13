@@ -371,7 +371,8 @@ test.describe('U14 entry page', () => {
     await expect(entry).toHaveAttribute('aria-current', 'page');
     const entryBox = await entry.boundingBox();
     const projectsBox = await page.getByTestId('sidebar-projects-link').boundingBox();
-    const archBox = await page.getByRole('button', { name: '架構', exact: true }).boundingBox();
+    // 側欄群組標題預設展開；入口的「架構」大功能卡片未展開（aria-expanded=false），以此區分兩個同名按鈕。
+    const archBox = await page.getByRole('button', { name: '架構', exact: true, expanded: true }).boundingBox();
     expect(entryBox && projectsBox && archBox).toBeTruthy();
     expect(entryBox!.y).toBeLessThan(projectsBox!.y);
     expect(entryBox!.y).toBeLessThan(archBox!.y);
@@ -1721,29 +1722,28 @@ test.describe('U14 entry page', () => {
   });
 
   /**
-   * @purpose 空狀態只依權限顯示大腦能交辦的提示詞；點提示詞填入範例句、不送出；紀錄為空而作業對象非空時另顯示一行說明（BR98.1、BR93.4）。
-   * @ui / | 入口頁 brain-empty-card-*
-   * @given 三種權限：全權限、只有 K1＋C1、只有 K1；另一案作業對象非空
-   * @step 全權限者 | 架構設計、架構檢視、成本分析三則皆在；點架構設計 | 輸入列填入範例句並取得焦點，user_message 0 則
-   * @step 只有 K1＋C1 | 只有成本提示詞
-   * @step 只有 K1 | 上述提示詞皆無，顯示「或直接說出你要做什麼」
-   * @step 只有 K1＋D1＋D2＋D3 | 出現 Terraform 產出、IaC 安全掃描、Secret／敏感值，沒有架構與成本
+   * @purpose 空狀態只依權限顯示頂層大功能卡片（架構、成本、基礎建設）；點卡片展開子服務、不送出；沒有任何可用功能時顯示說明；紀錄為空而作業對象非空時另顯示一行說明（BR98.1、BR93.4；261213-brain-entry-ux FR1.1／FR1.3）。
+   * @ui / | 入口頁 brain-empty-card-*、brain-subservices、brain-empty-no-features
+   * @given 四種權限：全權限、只有 K1＋C1、只有 K1、只有 K1＋D1＋D2＋D3；另一案作業對象非空
+   * @step 全權限者 | 架構、成本、基礎建設三張卡都在，沒有專案管理與系統管理卡；點架構 | 展開子服務清單，user_message 0 則
+   * @step 只有 K1＋C1 | 只有成本卡
+   * @step 只有 K1 | 沒有任何卡，顯示 brain-empty-no-features，輸入列仍在
+   * @step 只有 K1＋D1＋D2＋D3 | 只有基礎建設卡，沒有架構與成本
    * @step 作業對象為專案 1 而紀錄為空 | 顯示「先前的對話大腦仍記得，只是這裡不再顯示」
-   * @pass 卡片依權限且不自動送出
+   * @pass 卡片依權限、不自動送出、無權限時有說明且保留輸入
    * @story US8.1
    */
-  test('空狀態卡片依權限顯示且點擊不送出', async ({ page, browser }) => {
-    const h = await setup(page);
+  test('空狀態大功能卡片依權限顯示且點擊不送出', async ({ page, browser }) => {
+    const h = await setup(page, { perms: [...ALL_PERMS, 'D2'] });
     await page.goto('/');
     await waitReady(page);
-    await expect(page.getByTestId('brain-empty-card-architecture')).toBeVisible();
-    await expect(page.getByTestId('brain-empty-card-review')).toContainText(
-      '幫我檢查這份架構符不符合 Well-Architected',
-    );
-    await expect(page.getByTestId('brain-empty-card-cost')).toBeVisible();
+    await expect(page.getByTestId('brain-empty-card-architecture')).toHaveText('架構');
+    await expect(page.getByTestId('brain-empty-card-cost')).toHaveText('成本');
+    await expect(page.getByTestId('brain-empty-card-iac')).toHaveText('基礎建設');
+    await expect(page.getByTestId('brain-empty-card-projects')).toHaveCount(0);
+    await expect(page.getByTestId('brain-empty-card-admin')).toHaveCount(0);
     await page.getByTestId('brain-empty-card-architecture').click();
-    await expect(page.getByTestId('brain-input')).toHaveValue('幫我畫一張電商網站的雲端架構圖');
-    await expect(page.getByTestId('brain-input')).toBeFocused();
+    await expect(page.getByTestId('brain-subservices')).toBeVisible();
     await page.waitForTimeout(200);
     expect(h.server.framesOf('user_message')).toHaveLength(0);
 
@@ -1766,13 +1766,13 @@ test.describe('U14 entry page', () => {
     const bare = await open(['K1']);
     await expect(bare.p.getByTestId('brain-empty-card-cost')).toHaveCount(0);
     await expect(bare.p.getByTestId('brain-empty-card-architecture')).toHaveCount(0);
-    await expect(bare.p.getByTestId('brain-empty-card-terraform')).toHaveCount(0);
+    await expect(bare.p.getByTestId('brain-empty-card-iac')).toHaveCount(0);
+    await expect(bare.p.getByTestId('brain-empty-no-features')).toBeVisible();
+    await expect(bare.p.getByTestId('brain-input')).toBeVisible();
     await expect(bare.p.getByText('或直接說出你要做什麼')).toBeVisible();
     await bare.ctx.close();
     const iac = await open(['K1', 'D1', 'D2', 'D3']);
-    await expect(iac.p.getByTestId('brain-empty-card-terraform')).toContainText('幫我把這張架構圖產出 Terraform');
-    await expect(iac.p.getByTestId('brain-empty-card-scan')).toContainText('幫我掃描這份 Terraform 有沒有安全問題');
-    await expect(iac.p.getByTestId('brain-empty-card-secrets')).toContainText('幫我把草稿裡的敏感值改成 Secret 引用');
+    await expect(iac.p.getByTestId('brain-empty-card-iac')).toBeVisible();
     await expect(iac.p.getByTestId('brain-empty-card-architecture')).toHaveCount(0);
     await expect(iac.p.getByTestId('brain-empty-card-cost')).toHaveCount(0);
     await iac.ctx.close();
