@@ -264,13 +264,15 @@ test.describe('Global brain assistant', () => {
   });
 
   /**
-   * @purpose 工作區不再有「問大腦」收合面板，改由小助手取代；作業對象列（含共享／獨立切換）仍在頁上；小助手在工作區送出的 user_message 帶 page=workspace。
-   * @ui /workspace | 工作區的作業對象列與小助手
+   * @purpose 工作區左側改為嵌入大腦小助手對話面板（與浮動小助手共享同一段與草稿）；左側展開時右下角不顯示浮動小圖，左側收合時右下角出現浮動小圖且不遮住畫布右下角縮放控件，可繼續對話。
+   * @ui /workspace | 工作區的作業對象列、左側嵌入式大腦小助手面板與右下角浮動小助手
    * @given 具 K1／A1 的使用者；bootstrap 無上次的圖
-   * @step 開啟 /workspace | brain-subpage-panel 0 個；頁上 brain-context-bar 1 個且有「改為獨立對話」；brain-assistant-toggle 1 個
-   * @step 量測按鈕與畫布 iframe 的位置 | 按鈕不與畫布底部 32px 狀態列的右端 96px（縮放比例選單）重疊
-   * @step 展開小助手並送出一句 | user_message.payload.page 為 workspace
-   * @pass 面板已移除、作業對象列保留、小助手可用且帶本頁 page、不遮住畫布縮放控件
+   * @step 開啟 /workspace | brain-subpage-panel 0 個；頁上 brain-context-bar 1 個且有「改為獨立對話」；左側 workspace-brain-panel 可見；右下角 brain-assistant-toggle 為 0 個
+   * @step 在左側嵌入式大腦面板送出一句 | user_message.payload.page 為 workspace，且訊息出現在左側面板
+   * @step 點擊 workspace-brain-collapse 收合左側面板 | workspace-brain-panel 消失、右下角 brain-assistant-toggle 出現為 1 個，且不與畫布底部 32px 狀態列右端 96px 重疊
+   * @step 展開右下角浮動小助手並送出第二句 | 浮動視窗保留剛才的對話，送出的 user_message.payload.page 為 workspace
+   * @step 點擊 workspace-brain-expand 重新展開左側面板 | workspace-brain-panel 再次可見，右下角 brain-assistant-toggle 與浮動視窗皆消失為 0 個
+   * @pass 展開左側隱藏右下角小圖、收合左側顯示右下角小圖且不遮畫布縮放控件、兩側共享同一段對話
    * @story US14.5
    */
   test('replaces the workspace ask-brain panel with the assistant and keeps the target bar', async ({ page }) => {
@@ -280,8 +282,25 @@ test.describe('Global brain assistant', () => {
     await expect(page.getByTestId('brain-subpage-panel')).toHaveCount(0);
     await expect(page.getByTestId('brain-context-bar')).toHaveCount(1);
     await expect(page.getByTestId('brain-context-sharing-switch')).toHaveText('改為獨立對話');
+
+    // 左側大腦對話框預設展開時，右下角不顯示大腦小圖。
+    const embedded = page.getByTestId('workspace-brain-panel');
+    await expect(embedded).toBeVisible();
+    await expect(toggle(page)).toHaveCount(0);
+    await embedded.getByTestId('brain-input').fill(`${M}-工作區左側的話`);
+    await embedded.getByTestId('brain-send').click();
+    await expect.poll(() => h.server.framesOf('user_message').length).toBe(1);
+    expect(h.server.framesOf('user_message')[0].payload).toMatchObject({
+      page: 'workspace',
+      text: `${M}-工作區左側的話`,
+    });
+    h.server.send(F.turnFrames('t-ws-1', `${M}-工作區左側的回覆`));
+    await expect(embedded.getByTestId('brain-conversation')).toContainText(`${M}-工作區左側的回覆`);
+
+    // 收合左側面板後，右下角出現大腦小圖且不遮住 draw.io 縮放控件，並可開啟浮動視窗繼續對話。
+    await page.getByTestId('workspace-brain-collapse').click();
+    await expect(embedded).toHaveCount(0);
     await expect(toggle(page)).toHaveCount(1);
-    // draw.io（ui=min）的狀態列在畫布底部 32px，右端是縮放比例選單：按鈕不得與畫布右下角這一塊重疊。
     const canvas = await page.locator('iframe[title="draw.io diagram"]').boundingBox();
     const button = await toggle(page).boundingBox();
     expect(canvas).not.toBeNull();
@@ -290,10 +309,21 @@ test.describe('Global brain assistant', () => {
     const overlapsCorner =
       button!.y + button!.height > stripTop && button!.x + button!.width > canvas!.x + canvas!.width - 96;
     expect(overlapsCorner, JSON.stringify({ canvas, button })).toBe(false);
+
     await openAssistant(page);
-    await say(page, `${M}-工作區的話`);
-    await expect.poll(() => h.server.framesOf('user_message').length).toBe(1);
-    expect(h.server.framesOf('user_message')[0].payload).toMatchObject({ page: 'workspace' });
+    await expect(assistantWindow(page).getByTestId('brain-conversation')).toContainText(`${M}-工作區左側的回覆`);
+    await say(page, `${M}-工作區浮動的話`);
+    await expect.poll(() => h.server.framesOf('user_message').length).toBe(2);
+    expect(h.server.framesOf('user_message')[1].payload).toMatchObject({
+      page: 'workspace',
+      text: `${M}-工作區浮動的話`,
+    });
+
+    // 重新展開左側面板時，右下角大腦小圖與浮動視窗立即隱藏。
+    await page.getByTestId('workspace-brain-expand').click();
+    await expect(embedded).toBeVisible();
+    await expect(toggle(page)).toHaveCount(0);
+    await expect(assistantWindow(page)).toHaveCount(0);
   });
 
   /**

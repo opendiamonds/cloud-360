@@ -28,7 +28,7 @@ import { ConversationView } from './ConversationView';
  */
 export const BrainAssistant: React.FC = () => {
   const conn = useBrainSession();
-  const { open, setOpen, draft, setDraft, unread } = useBrainAssistant();
+  const { open, setOpen, draft, setDraft, unread, embeddedOpen } = useBrainAssistant();
   const { pathname } = useLocation();
   const titleId = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -40,7 +40,7 @@ export const BrainAssistant: React.FC = () => {
    */
   const focusRequestRef = useRef<'input' | 'button' | null>(null);
 
-  const visible = conn.enabled && !isEntryPagePath(pathname);
+  const visible = conn.enabled && !isEntryPagePath(pathname) && !embeddedOpen;
   const aboveCanvasControls = pageForPath(pathname) === 'workspace';
 
   useEffect(() => {

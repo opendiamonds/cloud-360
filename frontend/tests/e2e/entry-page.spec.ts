@@ -559,7 +559,8 @@ test.describe('U14 entry page', () => {
     });
     await page.goto('/workspace');
     await waitReady(page);
-    await expect(page.getByTestId('brain-assistant-toggle')).toBeVisible();
+    await expect(page.getByTestId('workspace-brain-panel')).toBeVisible();
+    await expect(page.getByTestId('brain-assistant-toggle')).toHaveCount(0);
     await expect.poll(async () => (await h.canvasLoads()).join()).toContain(`${M}-d11`);
     const loadsBefore = await h.canvasLoads();
     // 記錄 4403 之後的每一次 history 變更：最終回到 /workspace 不足以證明沒有導航過。
@@ -576,6 +577,7 @@ test.describe('U14 entry page', () => {
     });
     await h.server.last.ws.close({ code: 4403 });
     await expect(page.getByTestId('brain-context-bar')).toHaveCount(0);
+    await expect(page.getByTestId('workspace-brain-panel')).toHaveCount(0);
     await expect(page.getByTestId('brain-assistant-toggle')).toHaveCount(0);
     await expect(page).toHaveURL(/\/workspace$/);
     expect(await page.evaluate(() => (window as unknown as { __paths: string[] }).__paths)).toEqual([]);
@@ -1027,10 +1029,10 @@ test.describe('U14 entry page', () => {
     h.server.names = { p1: `${M}-共享專案`, p2: `${M}-獨立專案` };
     await page.goto('/workspace');
     await waitReady(page);
-    await page.getByTestId('brain-assistant-toggle').click();
+    const panel = page.getByTestId('workspace-brain-panel');
+    await expect(panel).toBeVisible();
     await say(page, `${M}-共享段的話`);
     h.server.send(F.turnFrames('t-25', `${M}-共享段的回覆`));
-    const panel = page.getByTestId('brain-assistant-window');
     await expect(panel).toContainText(`${M}-共享段的回覆`);
     h.server.echo = false;
     await page.getByTestId('brain-context-sharing-switch').click();
@@ -1065,7 +1067,7 @@ test.describe('U14 entry page', () => {
     await page.goto('/workspace');
     await waitReady(page);
     await expect(page.getByTestId('brain-context-sharing-badge')).toHaveText('獨立');
-    await page.getByTestId('brain-assistant-toggle').click();
+    await expect(page.getByTestId('workspace-brain-panel')).toBeVisible();
     await say(page, `${M}-子頁面的話`);
     await expect.poll(() => h.server.framesOf('user_message').length).toBe(1);
     expect(h.server.framesOf('user_message')[0].payload).toMatchObject({ page: 'workspace' });
@@ -1433,7 +1435,7 @@ test.describe('U14 entry page', () => {
     await page.locator('a[href="/workspace"]').first().click();
     await expect(page).toHaveURL(/\/workspace$/);
     await waitReady(page);
-    await page.getByTestId('brain-assistant-toggle').click();
+    await expect(page.getByTestId('workspace-brain-panel')).toBeVisible();
     const msg = page.locator('[data-testid="brain-stream-message"][data-turn-id="t-39"]');
     await expect(msg).toHaveAttribute('data-status', 'streaming');
     await expect(msg).not.toContainText('你在回覆完成前離開了這一頁');
@@ -1570,15 +1572,17 @@ test.describe('U14 entry page', () => {
     await loginAs(`${M}-userB`);
     await expect(page.getByTestId('brain-entry-page')).not.toContainText(`${M}-A的原句`);
     await expect(page.getByTestId('brain-entry-page')).not.toContainText(`${M}-A的回覆`);
-    for (const path of ['/workspace', '/assessment']) {
-      await page.locator(`a[href="${path}"]`).first().click();
-      await waitReady(page);
-      // 小助手的展開狀態跨頁保留：第一頁展開後，第二頁已是展開的，不再點按鈕。
-      const win = page.getByTestId('brain-assistant-window');
-      if ((await win.count()) === 0) await page.getByTestId('brain-assistant-toggle').click();
-      await expect(win).toBeVisible();
-      await expect(win).not.toContainText(`${M}-A的`);
-    }
+    await page.locator('a[href="/workspace"]').first().click();
+    await waitReady(page);
+    const wsPanel = page.getByTestId('workspace-brain-panel');
+    await expect(wsPanel).toBeVisible();
+    await expect(wsPanel).not.toContainText(`${M}-A的`);
+    await page.locator('a[href="/assessment"]').first().click();
+    await waitReady(page);
+    const win = page.getByTestId('brain-assistant-window');
+    if ((await win.count()) === 0) await page.getByTestId('brain-assistant-toggle').click();
+    await expect(win).toBeVisible();
+    await expect(win).not.toContainText(`${M}-A的`);
   });
 
   /**
