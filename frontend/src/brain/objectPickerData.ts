@@ -11,7 +11,14 @@
  * 不新增 `fetch` 呼叫點：兩者都經 `U23` 的 `projectsApi`（URL 經 `apiUrl()`、標頭由既有 `requestJson` 組）。
  */
 
-import { listSystems, listUsableProjects, type ProjectOut, type SystemOut } from '../projects/projectsApi';
+import {
+  listMyDiagrams,
+  listSystems,
+  listUsableProjects,
+  type MyDiagram,
+  type ProjectOut,
+  type SystemOut,
+} from '../projects/projectsApi';
 
 /** 可用的專案：自己建立的與分享給自己的，依 id 遞增。 */
 export function fetchProjects(token: string): Promise<ProjectOut[]> {
@@ -21,4 +28,12 @@ export function fetchProjects(token: string): Promise<ProjectOut[]> {
 /** 某專案的系統清單（404＝不存在或不可見，由呼叫端呈現為該群組的錯誤，不當成「尚無系統」）。 */
 export function fetchSystems(token: string, projectId: number): Promise<SystemOut[]> {
   return listSystems(token, projectId);
+}
+
+/**
+ * 看得到的架構圖（含草稿）。選單依 `system_id` 掛在系統下列出；
+ * 一次抓齊，避免每個系統各打一發。
+ */
+export function fetchDiagrams(token: string): Promise<MyDiagram[]> {
+  return listMyDiagrams(token);
 }

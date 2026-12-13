@@ -142,6 +142,15 @@ class ClarifyCandidate(BaseModel):
         default=None,
         description="new_or_modify／resume_draft_or_new 的「新建」候選為 create，修改為 modify。",
     )
+    # 261213-brain-entry-ux FR2.3／FR4.2：非 null ＝大腦無法交辦、只能導向該功能頁的候選。
+    path: Optional[str] = Field(
+        default=None,
+        description=(
+            "kind=recommend 專用：候選無法由大腦交辦時，對應側欄功能頁的站內路徑（例如 /iac/scan）；"
+            "前端以按鈕導頁。null ＝可交辦。**僅供呈現**——伺服器點選時不讀客戶端送回的路徑，"
+            "只以 candidateId 查連線上保存的目錄對照。"
+        ),
+    )
 
 
 class WorkItem(BaseModel):
@@ -240,7 +249,13 @@ class ClarifyPayload(BaseModel):
         ),
     )
     kind: Literal[
-        "intent", "target", "pick_system", "pick_diagram", "resume_draft_or_new", "new_or_modify"
+        "intent",
+        "target",
+        "pick_system",
+        "pick_diagram",
+        "resume_draft_or_new",
+        "new_or_modify",
+        "recommend",
     ] = Field(
         description=(
             "ADR-0020 C-7：反問的種類，**必填、無預設**。"
@@ -251,6 +266,8 @@ class ClarifyPayload(BaseModel):
             "**只顯示 label**）：pick_system ＝ 新圖要掛在哪個系統；pick_diagram ＝ 要改系統下"
             "的哪一張圖；resume_draft_or_new ＝ 接著畫哪一張草稿或新建一張；"
             "new_or_modify ＝ 新建一張或修改目前的圖（候選帶 action）。"
+            "261213-brain-entry-ux 新增 recommend ＝ 使用者自行輸入、意圖不明確時，伺服器分析後回的"
+            "最多三個有權限的功能推薦（**只顯示 label**；候選帶 path 者為導頁、其餘為交辦）。"
             "點選一律只送 candidateId，伺服器以連線上保存的對照重新驗證。"
         ),
     )
@@ -436,6 +453,15 @@ class UserMessagePayload(BaseModel):
             "ADR-0020 C-2：送出這句話的頁面，**必填、無預設**——預設為 entry 會讓獨立對話的"
             "訊息靜默寫進共享段。伺服器以它與該頁的共享模式決定寫入哪一段對話。"
         )
+    )
+    # 261213-brain-entry-ux FR2.2：入口「選大功能 → 選子服務」的結構化交辦。
+    capability: Optional[Literal["architecture-design", "well-architected-review", "cost-finops"]] = Field(
+        default=None,
+        description=(
+            "非 null ＝使用者在入口以點選方式指定要交辦的能力（FR2.2）：伺服器**略過自由文意圖判讀**"
+            "（不呼叫路由、不反問「我不確定你指的是哪一件事」），逕行交辦該能力；仍會檢查該使用者"
+            "對應功能的檢視權限。null ＝一般自由文，走意圖判讀。值域為既有可交辦能力的封閉集合。"
+        ),
     )
 
 

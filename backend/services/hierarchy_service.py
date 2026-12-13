@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from typing import FrozenSet, List, NamedTuple, Optional, Sequence
 
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from models import (
@@ -84,6 +85,35 @@ def assert_project_owned_by(db: Session, *, project_id: int, user_id: int) -> Pr
     project = db.query(Project).filter(Project.id == project_id).first()
     if project is None or project.owner_user_id != user_id:
         raise HierarchyNotFound(PROJECT_NOT_FOUND_DETAIL)
+    return project
+
+
+def _shared_with(user_id: int):
+    """`project_shares` 中收件人為 `user_id` 的專案 id 子查詢（可嵌進同一條語句，不增加語句數）。"""
+    return select(ProjectShare.project_id).where(ProjectShare.recipient_user_id == user_id)
+
+
+def assert_project_in_scope(db: Session, *, project_id: int, user_id: int) -> Project:
+    """擁有者，或專案已分享給 `user_id`（261213-brain-entry-ux FR3.2）。
+
+    與 `assert_project_owned_by` 同一句「查不到專案」：不存在、不屬於呼叫者且未分享，三者逐位元相同。
+    範圍是**擁有者 ∪ 明確分享**；平台管理員的全庫清單權限不在此層（FR3.4）。擁有者路徑與
+    `assert_project_owned_by` 的語句數相同；非擁有者才多查一次分享表。
+    """
+    project = db.query(Project).filter(Project.id == project_id).first()
+    if project is None:
+        raise HierarchyNotFound(PROJECT_NOT_FOUND_DETAIL)
+    if project.owner_user_id != user_id:
+        shared = (
+            db.query(ProjectShare.id)
+            .filter(
+                ProjectShare.project_id == project_id,
+                ProjectShare.recipient_user_id == user_id,
+            )
+            .first()
+        )
+        if shared is None:
+            raise HierarchyNotFound(PROJECT_NOT_FOUND_DETAIL)
     return project
 
 
@@ -386,15 +416,18 @@ def resolve_work_target(
     system_id: Optional[int] = None,
     diagram_id: Optional[int] = None,
 ) -> dict:
-    """`W3`。唯讀且冪等（`BR2.4`）。每一層都套 `BR6.1` 的擁有者範圍。"""
+    """`W3`。唯讀且冪等（`BR2.4`）。專案與系統層套 `BR6.1` 的擁有者範圍，
+    並放寬到分享給呼叫者的專案（261213-brain-entry-ux FR3.2）；圖層仍只認圖自身的擁有者。"""
     resolved: dict = {"projectId": None, "systemId": None, "diagramId": None}
     if project_id is not None:
-        assert_project_owned_by(db, project_id=project_id, user_id=owner_user_id)
+        assert_project_in_scope(db, project_id=project_id, user_id=owner_user_id)
         resolved["projectId"] = project_id
     if system_id is not None:
-        system = assert_system_owned_by(
-            db, system_id=system_id, user_id=owner_user_id
-        )
+        system = db.query(System).filter(System.id == system_id).first()
+        if system is None:
+            raise HierarchyNotFound(SYSTEM_NOT_FOUND_DETAIL)
+        # 系統的擁有範圍＝其所屬專案的範圍（與 `assert_system_owned_by` 同一個拒絕形狀）。
+        assert_project_in_scope(db, project_id=system.project_id, user_id=owner_user_id)
         resolved["systemId"] = system_id
         resolved["projectId"] = system.project_id
     if diagram_id is not None:
@@ -448,10 +481,12 @@ def describe_work_target(
     """
     names: dict = {"projectName": None, "systemName": None, "diagramName": None}
     project_ids: set = set()
+    # 261213-brain-entry-ux FR3.2：專案與系統層的範圍＝擁有者 ∪ 被分享（圖層仍只認圖自身的擁有者）。
+    in_scope = or_(Project.owner_user_id == owner_user_id, Project.id.in_(_shared_with(owner_user_id)))
     if project_id is not None:
         row = (
             db.query(Project.name)
-            .filter(Project.id == project_id, Project.owner_user_id == owner_user_id)
+            .filter(Project.id == project_id, in_scope)
             .first()
         )
         if row is not None:
@@ -461,7 +496,7 @@ def describe_work_target(
         row = (
             db.query(System.name, System.project_id)
             .join(Project, Project.id == System.project_id)
-            .filter(System.id == system_id, Project.owner_user_id == owner_user_id)
+            .filter(System.id == system_id, in_scope)
             .first()
         )
         if row is not None:

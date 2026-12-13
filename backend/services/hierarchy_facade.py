@@ -546,9 +546,13 @@ class HierarchyFacade:
         project_id: int,
         project_visible: Callable[[int], bool],
     ):
-        """`W7`。先確認專案屬請求者，再判可見性；任一不成立回同一句「查不到專案」（ADR-0022 D-3）。"""
+        """`W7`。先確認專案屬請求者或已分享給請求者，再判可見性；任一不成立回同一句「查不到專案」（ADR-0022 D-3）。
+
+        261213-brain-entry-ux FR3.2：被分享的專案不再被「必須是擁有者」擋下。範圍是擁有者 ∪ 被分享
+        （`project_shares`，**不含**平台管理員的全庫權限，FR3.4）；可見性判定不變。
+        """
         self._authorize(principal, "view")
-        hierarchy_service.assert_project_owned_by(
+        hierarchy_service.assert_project_in_scope(
             self._db, project_id=project_id, user_id=principal.user_id
         )
         if not project_visible(project_id):

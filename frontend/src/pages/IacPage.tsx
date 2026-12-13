@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useBrainSession } from '../brain/brainSession';
 import { IacWorkspace } from '../components/iac/IacWorkspace';
 import { hasPendingGenerate } from '../iac/pendingGenerate';
 import { useAuth } from '../context/auth-context';
@@ -22,13 +23,21 @@ async function fetchDiagramOptions(token: string): Promise<DiagramOption[]> {
   });
 }
 
+function parseDiagramId(raw: string | null | undefined): number | null {
+  if (raw == null || raw === '') return null;
+  const id = Number(raw);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
 export function IacPage({ step }: { step: IacStep }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { token, canArch } = useAuth();
+  const brain = useBrainSession();
   const [diagrams, setDiagrams] = useState<DiagramOption[]>([]);
-  const requested = Number(searchParams.get('diagramId') || '');
-  const initialDiagramId = Number.isInteger(requested) && requested > 0 ? requested : null;
+  // 網址優先；沒帶時改吃脈絡列作業對象（側欄／漏帶 query 時仍套用已選架構圖）。
+  const initialDiagramId =
+    parseDiagramId(searchParams.get('diagramId')) ?? parseDiagramId(brain.target?.diagramId ?? null);
   const autoGenerate = step === 'generate' && initialDiagramId != null && hasPendingGenerate(initialDiagramId);
 
   useEffect(() => {

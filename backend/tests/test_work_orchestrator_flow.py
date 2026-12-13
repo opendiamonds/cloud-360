@@ -316,6 +316,32 @@ class FacadeThreadTest(unittest.TestCase):
                 self.assertEqual(item["sideEffect"], "none")
                 self.assertEqual(h.app.count("POST"), 0)
 
+    def test_review_ignores_draft_when_one_ready_under_system(self):
+        """
+        @purpose 架構檢視在系統下「一張 ready + 一張 draft」時，只認已完成圖、不誤判多張。
+        @given 作業對象只有系統；系統下有 ready#1 與 draft#2
+        @step 交辦架構檢視 | list_diagrams_of_system(include_drafts=False)；工作項完成；評核打在 diagram_id=1
+        @pass 狀態完成，且未出現「多張架構圖」失敗
+        @story US8.1
+        """
+
+        async def scenario():
+            h = Harness()
+            h.recorder.system_diagrams[3] = [
+                (1, "GCP架構圖", "ready", None),
+                (2, "草稿", "draft", None),
+            ]
+            made = await h.dispatch(REVIEW, diagram_id=None, system_id=3)
+            await drain(h.orchestrator)
+            return h, h.item(made[0].workItemId)
+
+        h, item = run(scenario())
+        self.assertEqual(item["status"], "完成")
+        self.assertNotIn("多張架構圖", item.get("failureReason") or "")
+        self.assertEqual(item.get("targetDiagramId"), 1)
+        self.assertEqual(h.recorder.calls[0][0], "list_diagrams_of_system")
+        self.assertIs(h.recorder.calls[0][3], False)
+
 
 class CostPollingTest(unittest.TestCase):
     def test_polling_is_bounded_and_ends_in_cost_timeout(self):

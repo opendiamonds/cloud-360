@@ -54,7 +54,7 @@ export function errorFrame(turnId: string | null, code: ErrorCode, message: stri
 }
 
 /** 261116-brain-create-diagram 契約 C6：候選的選填呈現欄位（伺服器一律送出，未用時為 null）。 */
-export type ClarifyExtras = Partial<Pick<S['ClarifyCandidate'], 'systemId' | 'diagramId' | 'action'>>;
+export type ClarifyExtras = Partial<Pick<S['ClarifyCandidate'], 'systemId' | 'diagramId' | 'action' | 'path'>>;
 
 /**
  * 候選以 `[id, label, capability]` 三元組傳入（可帶第四個元素 `ClarifyExtras`）；
@@ -78,6 +78,7 @@ export function clarifyFrame(
       systemId: extras.systemId ?? null,
       diagramId: extras.diagramId ?? null,
       action: extras.action ?? null,
+      path: extras.path ?? null,
     };
     return candidate;
   });

@@ -8,7 +8,7 @@ Cloud-360 是一個 Web 工作台，讓已登入且授權狀態為 `approved` �
 
 ## 目的
 
-程式實際做的事是：用 JWT 辨識使用者，用 `role_permissions` 決定每個 story 的 view／edit／review，再用專案成員列決定這個人看不看得到某一個專案。大腦是一條 WebSocket，把使用者的句子路由到三個已實作能力，並在畫面上維持作業對象（專案、系統、架構圖）。
+程式實際做的事是：用 JWT 辨識使用者，用 `role_permissions` 決定每個 story 的 view／edit／review，再用專案擁有者與 `project_shares` 決定這個人看不看得到某一個專案（以及掛在其上的產物）。大腦是一條 WebSocket，把使用者的句子路由到三個已實作能力，並在畫面上維持作業對象（專案、系統、架構圖）。
 
 ## 既有產品能力
 
@@ -26,9 +26,9 @@ Cloud-360 是一個 Web 工作台，讓已登入且授權狀態為 `approved` �
 | 記憶 | 不使用 story id；要已登入 | `/memory` |
 | 使用者管理／權限矩陣 | J3a／J3b view | `/admin/users`、`/admin/role-permissions` |
 
-`user_router.STORY_FEATURE_LABELS` 另外為 B1–B3、E1–E3、F1–F3、G1–G3、H1–H3 提供中文名稱，`role_permissions` 也有這 15 個 story 的 seed 列。backend 的 `require_story_action` 沒有呼叫這些 id，側欄也不為它們開項目。
+側欄頂層功能組（有權限才顯示）：入口、專案管理（我的／共享）、架構、成本、基礎建設（IaC）、系統管理。意圖 261213 要把入口空狀態對齊「使用者可存取的頂層功能組」，並排除專案管理與使用者／系統管理。
 
-K 的標籤在 `user_router.py`：K1 統一入口頁、K2 專案／系統階層、K3 專案成員管理、K4 需求欄位。權限矩陣頁 `RolePermissionsPage` 的 `STORY_LABELS` 沒有 K1–K4。
+`user_router.STORY_FEATURE_LABELS` 另外為 B1–B3、E1–E3、F1–F3、G1–G3、H1–H3 提供中文名稱，`role_permissions` 也有這 15 個 story 的 seed 列。backend 的 `require_story_action` 沒有呼叫這些 id，側欄也不為它們開項目。
 
 ## 角色、專案可見性與分享的現況
 
@@ -36,47 +36,26 @@ K 的標籤在 `user_router.py`：K1 統一入口頁、K2 專案／系統階層�
 
 專案內角色是另一層，只有 `project_admin` 與 `member`（`ProjectRole`）。註解寫明 `owner` 是 `projects.owner_user_id` 這個欄位，不是成員角色；建立專案時同一交易會把建立者寫成 `project_admin`，`invited_by` 為空。
 
-`rbac_seed_data.py` 裡與專案相關的預設旗標（view, edit, review）：
+**可見專案（現行）**：`project_access` 以 `owner_user_id` 與 `project_shares` 定義「可用／可見」。`GET /api/hierarchy/projects` 回**自己建立的**專案（`my_project_ids`；平台管理員為全部）。`GET /api/hierarchy/projects/shared` 回分享給自己、且不是自己建立的專案。缺 K2 view 時兩者皆 403。前端「我的專案」與「共享專案」分頁對應這兩支；大腦 ObjectPicker 的 `listUsableProjects` 合併兩者。
 
-K2 專案／系統階層
+成員管理仍要兩層都過：全域 K3，加上 per-project 角色。非成員得到與「專案不存在」相同的 404。`project_admin` 才能邀請、移出、改角色。
 
-- view 且 edit：`Project_Architect`、`Project_Editor`、`Project_Admin`、`Platform_Admin`
-- 只 view：`Developer`、`FinOps_Analyst`、`SRE`、`Ops_Lead`、`Platform_Engineer`、`Security_Reviewer`、`Platform_Owner`
-- 沒有任何角色的 K2.review 是 true
-
-K3 專案成員管理，以及 K4 需求欄位，seed 列相同
-
-- view 且 edit：`Project_Architect`、`Project_Editor`、`Project_Admin`、`Platform_Admin`
-- 只 view：`Developer`、`FinOps_Analyst`、`Security_Reviewer`、`Platform_Owner`
-- 三旗標都 false：`SRE`、`Ops_Lead`、`Platform_Engineer`
-
-K1 統一入口頁
-
-- 只 view、edit 與 review 都 false：`Project_Architect`、`Developer`、`Project_Editor`、`Project_Admin`、`FinOps_Analyst`、`Security_Reviewer`、`Platform_Admin`、`Platform_Owner`
-- 三旗標都 false：`SRE`、`Ops_Lead`、`Platform_Engineer`
-
-可見專案的唯一查詢是成員列，聯集「請求者是擁有者且該專案在 `project_members` 一列都沒有」。有成員列的專案，擁有者若不在成員裡就看不到，這包含被移出的建立者。`GET /api/hierarchy/projects` 回的就是這份集合，缺 K2 view 時即使集合是空的也回 403。前端「我的專案」直接列這份結果，不依擁有者再切一刀。
-
-`Platform_Admin` 因此不是「看得到每個人的專案」。他的 K2.edit 是 true，所以他可以建立專案；對別人的專案，他仍要有成員列才看得到，刪除還要該列的角色是 `project_admin`。
-
-成員管理要兩層都過：全域 K3，加上 per-project 角色。非成員得到與「專案不存在」相同的 404。`project_admin` 才能邀請、移出、改角色。邀請門檻是受邀者有 K3.view，不是 K3.edit，所以只有 view 的角色也可以被邀請，包含被邀請成 `project_admin`。把既有成員升成 `project_admin`，以及停用帳號後的自動改選，走 `is_qualified_successor`：帳號啟用、授權 `approved`、全域角色有 K3.edit。前端 `canManage` 是「自己那一列是 `project_admin`」而且 `can("K3","edit")`。註解裡曾把 `project_owner` 算進這個判斷，下一行寫明程式只比較 `project_admin`。
-
-沒有專案改名或專案設定的 HTTP 端點。K2 edit 在階層 API 上對應建立專案、建立系統、刪除專案、刪除系統、把自己的架構圖掛到系統或取消掛載。刪除專案或系統還要 `can_administer_project`。專案詳情頁首只有「成員」連結；註解寫設定按鈕沒有目的地，所以不渲染。
+沒有專案改名或專案設定的 HTTP 端點。K2 edit 在階層 API 上對應建立專案、建立系統、刪除專案、刪除系統、把自己的架構圖掛到系統或取消掛載、以及分享／收回。
 
 ## 分享的現況
 
-專案分享尚未實作。`SharedProjectsPage` 的註解寫「清單來源尚未定義」，畫面文字是「共享專案的清單尚未提供。」側欄在有 K2 view 時仍會顯示「共享專案」。
+**專案分享已實作。** 表 `project_shares`；端點在 hierarchy：`POST/GET/DELETE .../shares`、`GET .../share-users`、`GET .../deletion-preview`。`SharedProjectsPage` 呼叫 `listSharedProjects` 並列出系統。分享後，掛在該專案系統上的產物對被分享者可見；編輯仍看被分享者自己的角色（`project_access` 檔頭）。
 
-已經存在的分享是別的資源：
+另外仍存在的分享：
 
-- 架構圖：`diagram_shares`，`POST /api/collab/diagrams/{diagram_id}/share`。要 A1 edit，而且 `user_diagrams.user_id` 必須是呼叫者。分享名單整份取代。
-- 估價：`estimate_shares`，`PUT /api/cost/v1/sets/{set_id}/shares`。要 C1 edit。
-- 大腦的 `SharingModePayload.mode` 是對話段 `shared` 或 `isolated`，範圍只有 workspace 與 assessment。入口頁固定共用段。這不是把專案分享給另一個使用者。
+- 架構圖：`diagram_shares`，`POST /api/collab/diagrams/{diagram_id}/share`
+- 估價：`estimate_shares`，`PUT /api/cost/v1/sets/{set_id}/shares`
+- 大腦的 `SharingModePayload.mode` 是對話段 `shared`／`isolated`，不是專案分享
 
 ## 大腦對話的現況
 
-有 K1 view 的人會連上 `/api/brain/ws`。沒有 K1 時關閉碼 4403，浮動小助手不顯示，入口頁也不會成為預設落地頁。
+有 K1 view 的人會連上 `/api/brain/ws`。沒有 K1 時關閉碼 4403。
 
-入口空狀態 `EntryEmptyState` 只渲染大腦能交辦的兩張卡：架構（`canArch('view')` 或 A3 view）與成本（C1 view）。點卡片把範例句填進輸入框，不送出。元件註解寫其餘六張與「最近的對話」不渲染。
+入口空狀態 `EntryEmptyState` 目前渲染六張 **agent 服務範例卡**（架構設計、架構檢視、成本分析、Terraform 產出、IaC 安全掃描、Secret／敏感值），依 story／`canArch` 過濾；點卡片把範例句填入輸入框，不送出。這與側欄頂層功能組（架構／成本／基礎建設）**不是同一資料模型**——正是 261213 要改的落差。
 
-後端可路由能力的封閉集合是 `architecture-design`、`well-architected-review`、`cost-finops`，順序固定為設計、評核、成本。對話區本身顯示使用者句子、串流回覆、反問候選、工作項與重試，不依權限再長出一排功能按鈕。
+後端可路由能力的封閉集合仍是 `architecture-design`、`well-architected-review`、`cost-finops`。反問 `kind=intent` 由 `ClarifyCandidates` 選候選；沒有「導向需上傳功能頁」的按鈕型回應。ObjectPicker 會列出共享專案，但以 `isOwnedByMe` 禁止選為作業對象。

@@ -2,37 +2,48 @@
 
 ## Run Record
 
-- Date: 2026-12-11
-- Commit: 2ad499aab0e32a034a3d0c034a3b0a3f844556bb
+- Date: 2026-12-13
+- Commit: 20c581b9213c42bbe9f307d1df8a40af9a9db179
 
-本次是 NO_STORE 的 full scan。深度 Standard。`analyzed.paths` 使用快照路徑 `./`，因為掃描範圍是整個 repo：每個應用套件的職責、HTTP 表面與資料模型都對過入口，角色、成員、分享與大腦對話讀到實作。`shallow.paths` 是只做到目錄與抽樣、沒有逐函式讀完的區域。Left out 的 AI-DLC 安裝、`aidlc/` 工作區、依賴目錄與建置輸出不寫進這個區塊。
+本次是 STALE store 上的 focused／Minimal 掃描（intent `261213-brain-entry-ux`）。`analyzed.paths` 僅含本輪深讀路徑；先前 full scan 的 `./` 與原 shallow 一併降級進 `shallow.paths`。`kind: partial`，不含 `./`。
 
 ## Scope of Analysis
 
 ```yaml
 scope_version: 1
-kind: full
-intent: 261211-project-owner-access
-fingerprint: aa6f7f25db5357fac33883227488e591d98064e2
+kind: partial
+intent: 261213-brain-entry-ux
+fingerprint: d1c77c9a715076806ca8b358dc932630e4bd17a6
 analyzed:
   paths:
-    - ./
+    - frontend/src/components/brain/
+    - frontend/src/brain/
+    - frontend/src/components/Sidebar.tsx
+    - frontend/src/App.tsx
+    - frontend/src/projects/
+    - frontend/src/pages/SharedProjectsPage.tsx
+    - frontend/src/pages/ProjectDetailPage.tsx
+    - backend/services/intent_routing.py
+    - backend/services/intent_routing_decisions.py
+    - backend/services/intent_routing_port.py
+    - backend/services/intent_routing_predicate.py
+    - backend/services/intent_routing_types.py
+    - backend/services/intent_routing_config.py
+    - backend/services/intent_routing_context.py
+    - backend/services/brain_gateway.py
+    - backend/services/brain_gateway_rules.py
+    - backend/services/project_access.py
+    - backend/services/hierarchy_facade.py
+    - backend/services/work_orchestrator_rules.py
+    - backend/services/work_orchestrator.py
   components:
-    - 身分與全域權限
     - 專案階層
-    - 專案成員
     - 分享面
     - 大腦閘道與對話
-    - 架構工作區與評核
-    - 成本估算
-    - IaC 產製
-    - 記憶
-    - 需求欄位
-    - MCP Bridge
     - Web 殼層
-    - 部署堆疊
 shallow:
   paths:
+    - ./
     - backend/tests/
     - backend/tests_pg/
     - backend/tests_redis/
@@ -58,4 +69,8 @@ shallow:
     - deploy/
     - schema.sql
     - schema_rbac.sql
+    - backend/services/membership_facade.py
+    - backend/services/membership_service.py
+    - backend/services/hierarchy_router.py
+    - backend/services/hierarchy_service.py
 ```

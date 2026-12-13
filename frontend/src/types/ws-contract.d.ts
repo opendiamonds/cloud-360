@@ -46,6 +46,12 @@ export interface components {
              */
             label: string;
             /**
+             * Path
+             * @description kind=recommend 專用：候選無法由大腦交辦時，對應側欄功能頁的站內路徑（例如 /iac/scan）；前端以按鈕導頁。null ＝可交辦。**僅供呈現**——伺服器點選時不讀客戶端送回的路徑，只以 candidateId 查連線上保存的目錄對照。
+             * @default null
+             */
+            path: string | null;
+            /**
              * Systemid
              * @description 候選指向的系統識別（pick_system），僅供呈現。
              * @default null
@@ -64,10 +70,10 @@ export interface components {
             candidates: components["schemas"]["ClarifyCandidate"][];
             /**
              * Kind
-             * @description ADR-0020 C-7：反問的種類，**必填、無預設**。intent ＝ 分類信心不足，候選是同一句話的不同解讀（依 capability 與 label 呈現）；target ＝ 意圖已確定，候選是名稱相符的不同作業對象（**只顯示 label**，capability 不表達意圖）。兩者在選定後的處置不同，前端不得以同一種畫面呈現。261116-brain-create-diagram 契約 C6 新增四種（皆為架構設計的作業對象反問，**只顯示 label**）：pick_system ＝ 新圖要掛在哪個系統；pick_diagram ＝ 要改系統下的哪一張圖；resume_draft_or_new ＝ 接著畫哪一張草稿或新建一張；new_or_modify ＝ 新建一張或修改目前的圖（候選帶 action）。點選一律只送 candidateId，伺服器以連線上保存的對照重新驗證。
+             * @description ADR-0020 C-7：反問的種類，**必填、無預設**。intent ＝ 分類信心不足，候選是同一句話的不同解讀（依 capability 與 label 呈現）；target ＝ 意圖已確定，候選是名稱相符的不同作業對象（**只顯示 label**，capability 不表達意圖）。兩者在選定後的處置不同，前端不得以同一種畫面呈現。261116-brain-create-diagram 契約 C6 新增四種（皆為架構設計的作業對象反問，**只顯示 label**）：pick_system ＝ 新圖要掛在哪個系統；pick_diagram ＝ 要改系統下的哪一張圖；resume_draft_or_new ＝ 接著畫哪一張草稿或新建一張；new_or_modify ＝ 新建一張或修改目前的圖（候選帶 action）。261213-brain-entry-ux 新增 recommend ＝ 使用者自行輸入、意圖不明確時，伺服器分析後回的最多三個有權限的功能推薦（**只顯示 label**；候選帶 path 者為導頁、其餘為交辦）。點選一律只送 candidateId，伺服器以連線上保存的對照重新驗證。
              * @enum {string}
              */
-            kind: "intent" | "target" | "pick_system" | "pick_diagram" | "resume_draft_or_new" | "new_or_modify";
+            kind: "intent" | "target" | "pick_system" | "pick_diagram" | "resume_draft_or_new" | "new_or_modify" | "recommend";
         };
         /**
          * CorrectWorkItemPayload
@@ -265,6 +271,12 @@ export interface components {
          * @description 使用者送出的一句需求。**非冪等**——每則觸發一輪分類與可能的交辦（BR3.4）。
          */
         UserMessagePayload: {
+            /**
+             * Capability
+             * @description 非 null ＝使用者在入口以點選方式指定要交辦的能力（FR2.2）：伺服器**略過自由文意圖判讀**（不呼叫路由、不反問「我不確定你指的是哪一件事」），逕行交辦該能力；仍會檢查該使用者對應功能的檢視權限。null ＝一般自由文，走意圖判讀。值域為既有可交辦能力的封閉集合。
+             * @default null
+             */
+            capability: ("architecture-design" | "well-architected-review" | "cost-finops") | null;
             /**
              * Page
              * @description ADR-0020 C-2：送出這句話的頁面，**必填、無預設**——預設為 entry 會讓獨立對話的訊息靜默寫進共享段。伺服器以它與該頁的共享模式決定寫入哪一段對話。

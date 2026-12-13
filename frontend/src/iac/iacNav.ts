@@ -16,3 +16,24 @@ export const IAC_NAV_ITEMS: {
 export function iacNavItem(step: string | undefined) {
   return IAC_NAV_ITEMS.find((item) => item.step === step);
 }
+
+/** 導頁時應帶上脈絡列架構圖的路徑（讀 `?diagramId=`）。成本頁用 estimate，不在此列。 */
+function acceptsDiagramQuery(path: string): boolean {
+  return path.startsWith('/iac/') || path === '/assessment' || path.startsWith('/assessment?');
+}
+
+/**
+ * 從大腦入口／推薦導向會吃架構圖的頁面時，帶上脈絡列目前選定的圖（與 Workspace「產生 IaC」相同的 `?diagramId=`）。
+ * 涵蓋全部 `/iac/…`（Terraform／掃描／Secret）與 `/assessment`；沒有有效圖 id、或不支援的路徑則原樣回傳。
+ */
+export function iacPathWithDiagram(path: string, diagramId: string | null | undefined): string {
+  if (!acceptsDiagramQuery(path)) return path;
+  if (diagramId == null || diagramId === '') return path;
+  const id = Number(diagramId);
+  if (!Number.isInteger(id) || id <= 0) return path;
+  const hash = path.indexOf('#');
+  const withoutHash = hash >= 0 ? path.slice(0, hash) : path;
+  const frag = hash >= 0 ? path.slice(hash) : '';
+  const sep = withoutHash.includes('?') ? '&' : '?';
+  return `${withoutHash}${sep}diagramId=${id}${frag}`;
+}

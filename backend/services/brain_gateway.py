@@ -53,6 +53,7 @@ from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 
 from services import brain_diagram_creation as creation
+from services import brain_entry_services as entry
 from services import brain_gateway_rules as rules
 from services.auth import get_user_from_token
 from services.brain_ws_contract import (
@@ -82,7 +83,7 @@ from services.hierarchy_facade import (
 from services.intent_routing import IntentRouter
 from services.intent_routing_errors import PlatformSelfModificationRefused
 from services.intent_routing_predicate import intents_after_choice
-from services.intent_routing_types import IntentDecision
+from services.intent_routing_types import Intent, IntentDecision
 from services.memory_errors import MemoryForbidden
 from services.memory_facade import MemoryFacade
 from services.memory_router import memory_session_scope
@@ -171,6 +172,13 @@ SWITCH_FAILED_MESSAGE = "新圖已建立為草稿，但無法切換到新圖。�
 NOTHING_TO_MODIFY_MESSAGE = "這個系統下目前沒有架構圖可以修改。"
 #: 路由沒有提供門檻設定時的預設（與 `BRAIN_ROUTER_CONFIDENCE_THRESHOLD` 的現值相同）。
 DEFAULT_DIAGRAM_THRESHOLD = 0.7
+#: 261213-brain-entry-ux FR4.4：分析後沒有任何有權限且相關的子服務可推薦。不含使用者原文。
+NO_RECOMMENDATION_MESSAGE = (
+    "我沒辦法從這句話判斷你想使用哪一項功能，也沒有找到你可以使用的相關功能。"
+    "你可以換個方式直接告訴我要做什麼，或從側欄選擇功能。"
+)
+#: 261213-brain-entry-ux FR2.2：入口點選的能力，但使用者沒有對應功能的檢視權限。
+ENTRY_FORBIDDEN_MESSAGE = "你目前沒有使用這項功能的權限，請向平台管理者申請角色變更。"
 #: 契約 C6 的四種新反問。
 DIAGRAM_CLARIFY_KINDS = frozenset(
     {"pick_system", "pick_diagram", "resume_draft_or_new", "new_or_modify"}
@@ -211,6 +219,8 @@ _ALLOWED = frozenset(
         "kind",
         "status",
         "error",
+        # 261213-brain-entry-ux（NFR5）：路由動作分類（delegate／navigate／recommend）——**不含**使用者原文。
+        "action",
     }
 )
 
@@ -588,6 +598,18 @@ class PendingClarify:
     decision: Any = field(default=None, repr=False)
     # build-and-test 第二輪：kind="memory" 時為使用者要記住、尚待確認的那句話（只存在行程內）。
     memory_content: Optional[str] = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class RecommendedChoice:
+    """`kind="recommend"` 反問中一個候選在連線上保存的對照（行程內、不序列化）。
+
+    `router_candidate_id`：可交辦的推薦若對應到路由原本的候選，帶回它的 id，使選定後能以
+    `intents_after_choice` 還原該候選的 referent 與其他已確定槽位（沿用 intent 反問的還原路徑）。
+    """
+
+    service: entry.EntryService
+    router_candidate_id: Optional[str] = None
 
 
 def _mint_turn_id() -> str:
@@ -1447,6 +1469,12 @@ class BrainGateway:
             await self._on_remember_request(conn, turn, remember)
             return
 
+        # 261213-brain-entry-ux FR2.2：入口點選的結構化交辦——略過自由文意圖判讀，逕行交辦該能力。
+        entry_capability = getattr(payload, "capability", None)
+        if entry_capability is not None:
+            await self._on_entry_pick(conn, turn, entry_capability, session)
+            return
+
         router = self.routers[turn.segment]
         classify_exc: Optional[BaseException] = None
         # ADR-0024：Decisions 路由以「使用者可見的專案／系統名稱」當 named_target 的選項。
@@ -1504,7 +1532,7 @@ class BrainGateway:
             return
 
         if decision.below_threshold:
-            await self._clarify_intent(conn, turn, decision)
+            await self._recommend_intent(conn, turn, decision)
             return
         await self._resolve_and_dispatch(conn, turn, decision, scan=False, session=session)
 
@@ -1517,27 +1545,156 @@ class BrainGateway:
             )
         self._log_turn(turn, "guard")
 
-    async def _clarify_intent(self, conn: Connection, turn: Turn, decision: IntentDecision) -> None:
-        candidates = tuple(decision.candidates or ())
-        if not candidates:
-            await self._fail_turn(conn, turn, rules.CODE_INTERNAL, rules.ERROR_MESSAGES["internal"])
+    def _permitted_stories(self, principal: Any) -> frozenset:
+        """入口目錄中，該使用者有檢視權限的 story id（與前端 `can`／`canArch` 同一份權限矩陣，NFR4）。
+
+        待核准帳號一律空集合。`ENTRY_SERVICES` 的 story id 已把架構圖三 story 正規化為 A1（`user_can` 亦同）。
+        """
+        if not getattr(principal, "is_approved", False):
+            return frozenset()
+        db = self.session_factory()
+        try:
+            return frozenset(
+                story
+                for story in {s.story_id for s in entry.ENTRY_SERVICES}
+                if user_can(db, principal.role, story, "view")
+            )
+        finally:
+            db.close()
+
+    async def _on_entry_pick(
+        self, conn: Connection, turn: Turn, capability: str, session: Optional[BrainSession]
+    ) -> None:
+        """入口點選子服務（FR2.2）：不經 `U11` 路由、不反問，檢查檢視權限後逕行交辦。
+
+        使用者的點選文字照常寫進對話歷程（與自由文一致）；路由日誌標記 `action=delegate`、
+        `category=entry_pick`（NFR5，不含原文）。
+        """
+        turn.t_classify_start = turn.t_classify_end = self.timing.monotonic()
+        try:
+            await asyncio.to_thread(self.store.append_message, conn.session_key, turn.segment, "user", turn.utterance)
+            stories = await asyncio.to_thread(self._permitted_stories, conn.principal)
+        except Exception as exc:
+            await self._fail_turn_exc(conn, turn, exc)
             return
-        wire = [
-            ClarifyCandidate(id=c.id, label=c.label, capability=c.capability, confidence=c.confidence)
-            for c in candidates
-        ]
+        service = next((s for s in entry.ENTRY_SERVICES if s.capability == capability), None)
+        _log(
+            logging.INFO,
+            "routing_action",
+            turnId=turn.turn_id,
+            action=entry.ACTION_DELEGATE,
+            category="entry_pick",
+        )
+        if service is None or service.story_id not in stories:
+            await self._reply_and_end(conn, turn, ENTRY_FORBIDDEN_MESSAGE)
+            return
+        decision = IntentDecision(intents=(Intent(capability, None),), confidence=1.0, below_threshold=False)
+        await self._resolve_and_dispatch(conn, turn, decision, scan=False, session=session)
+
+    async def _recommend_intent(self, conn: Connection, turn: Turn, decision: IntentDecision) -> None:
+        """自行輸入、意圖不明確時（FR4）：分析後回**最多三個**有權限且相關的功能推薦；沒有就回一句說明。
+
+        取代原本「只列三個可交辦能力」的 `kind=intent` 反問。可交辦的推薦沿用路由候選的 id（選定後
+        還原 referent 與其他已確定槽位）；不可交辦者帶 `path`，由前端導頁。
+        """
+        try:
+            stories = await asyncio.to_thread(self._permitted_stories, conn.principal)
+        except Exception as exc:
+            await self._fail_turn_exc(conn, turn, exc)
+            return
+        candidates = tuple(decision.candidates or ())
+        scores = {c.capability: c.confidence for c in candidates}
+        picks = entry.recommend(turn.utterance, scores, stories)
+        _log(
+            logging.INFO,
+            "routing_action",
+            turnId=turn.turn_id,
+            action=entry.ACTION_RECOMMEND,
+            category="free_text",
+            count=len(picks),
+        )
+        if not picks:
+            await self._reply_and_end(conn, turn, NO_RECOMMENDATION_MESSAGE)
+            return
+        by_capability: Dict[str, Any] = {}
+        for c in candidates:
+            by_capability.setdefault(c.capability, c)
+        wire: List[ClarifyCandidate] = []
+        choices: Dict[str, RecommendedChoice] = {}
+        for service in picks:
+            router = by_capability.get(service.capability) if service.dispatchable else None
+            candidate_id = router.id if router is not None else f"rec-{service.service_id}"
+            choices[candidate_id] = RecommendedChoice(service, router.id if router is not None else None)
+            wire.append(
+                ClarifyCandidate(
+                    id=candidate_id,
+                    label=service.brain_name,
+                    capability=service.capability or service.service_id,
+                    confidence=None,
+                    path=None if service.dispatchable else service.path,
+                )
+            )
         if not await self.send_turn_message(
-            conn, turn, WsServerMessageType.CLARIFY, ClarifyPayload(candidates=wire, kind="intent")
+            conn, turn, WsServerMessageType.CLARIFY, ClarifyPayload(candidates=wire, kind="recommend")
         ):
             return
         conn.pending_clarify = PendingClarify(
             turn=turn,
-            kind="intent",
-            candidate_ids=tuple(c.id for c in candidates),
-            candidates={c.id: c for c in candidates},
-            decision=decision,  # 合併前必修第 5 項：保留行程內的還原對照（`decision.resolution`）
+            kind="recommend",
+            candidate_ids=tuple(choices),
+            candidates=choices,
+            decision=decision,  # 行程內的還原對照（`decision.resolution`）
         )
-        self._log_turn(turn, "clarify")
+        self._log_turn(turn, "recommend")
+
+    async def _on_recommend_select(
+        self, conn: Connection, turn: Turn, pending: PendingClarify, candidate_id: str
+    ) -> None:
+        """`kind=recommend` 的選定（FR4.2）：導頁項只記錄、安靜結束；交辦項沿用 intent 反問的還原與交辦。"""
+        choice: RecommendedChoice = pending.candidates[candidate_id]
+        service = choice.service
+        if not service.dispatchable:  # FR2.3：前端已導頁；伺服器只結束該輪並記錄動作
+            turn.ledger.end_silent()
+            _log(
+                logging.INFO,
+                "routing_action",
+                turnId=turn.turn_id,
+                action=entry.ACTION_NAVIGATE,
+                category="recommend_pick",
+            )
+            self._log_turn(turn, "navigate")
+            return
+        turn.ledger.reopen()
+        try:
+            session = await asyncio.to_thread(self.store.load, conn.session_key)
+            stories = await asyncio.to_thread(self._permitted_stories, conn.principal)
+        except Exception as exc:
+            await self._fail_turn_exc(conn, turn, exc)
+            return
+        _log(
+            logging.INFO,
+            "routing_action",
+            turnId=turn.turn_id,
+            action=entry.ACTION_DELEGATE,
+            category="recommend_pick",
+        )
+        if service.story_id not in stories:
+            await self._reply_and_end(conn, turn, ENTRY_FORBIDDEN_MESSAGE)
+            return
+        resolution = getattr(pending.decision, "resolution", None)
+        known = {o.candidate_id for o in resolution.options} if resolution is not None else set()
+        intents = (
+            intents_after_choice(resolution, choice.router_candidate_id)
+            if choice.router_candidate_id in known
+            else None
+        )
+        decision = IntentDecision(
+            intents=intents or (Intent(service.capability, None),),
+            confidence=1.0,
+            below_threshold=False,
+            new_diagram_probability=getattr(pending.decision, "new_diagram_probability", None),
+        )
+        await self._resolve_and_dispatch(conn, turn, decision, scan=True, session=session)
 
     async def _clarify_target(
         self, conn: Connection, turn: Turn, targets: Tuple[rules.TargetRef, ...], decision: IntentDecision
@@ -2094,6 +2251,9 @@ class BrainGateway:
             return
         if candidate_id not in pending.candidate_ids:
             await self._fail_turn_exc(conn, turn, rules.GatewayInvalidRequest())
+            return
+        if pending.kind == "recommend":  # 261213-brain-entry-ux FR4.2：交辦或導頁
+            await self._on_recommend_select(conn, turn, pending, candidate_id)
             return
         turn.ledger.reopen()
         if pending.kind == "memory":

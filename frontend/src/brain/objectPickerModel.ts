@@ -13,11 +13,11 @@
  *   不把使用者輸入編譯成正規表示式。
  */
 
-import type { ProjectOut, SystemOut } from '../projects/projectsApi';
+import type { MyDiagram, ProjectOut, SystemOut } from '../projects/projectsApi';
 import type { WorkTargetPayload } from './brainProtocol';
 import type { WorkTargetIds } from './brainSession';
 
-export type RowKind = 'p' | 's';
+export type RowKind = 'p' | 's' | 'd';
 
 /**
  * md 以上選單的固定寬度（px）。**唯一的定義處**（`review-01` `R-05`）：`ContextBar` 以它夾住左緣，
@@ -45,10 +45,12 @@ export interface FilteredGroup {
   entry: SystemsEntry | null;
   /** 要顯示的系統列（已套搜尋；未載入時為空陣列）。 */
   systems: SystemOut[];
-  /** 搜尋有命中此群組（專案名或任一已載入系統名）；無搜尋時恆為 true。 */
+  /** 搜尋有命中此群組（專案名、系統名或架構圖名）；無搜尋時恆為 true。 */
   matched: boolean;
-  /** 搜尋命中的是系統名（群組應自動展開顯示命中列，`N-02` 第 3 點）。 */
+  /** 搜尋命中的是系統名或架構圖名（群組應自動展開顯示命中列，`N-02` 第 3 點）。 */
   systemHit: boolean;
+  /** 搜尋命中架構圖的系統 id（那些系統應自動展開架構圖列）。 */
+  diagramHitSystemIds: ReadonlySet<number>;
 }
 
 /** `BR13.2`／`BR14.3` 的唯一擁有者判定。 */
@@ -62,11 +64,12 @@ export function rowKey(kind: RowKind, id: number): string {
 }
 
 /**
- * 伺服器回推的作業對象對應到哪一列（`BR13.3`）：有系統標系統列；只有專案標專案列；兩者皆無不標。
- * `WorkTargetPayload` 的 id 本來就是字串。
+ * 伺服器回推的作業對象對應到哪一列（`BR13.3`）：有架構圖標圖列；否則有系統標系統列；
+ * 只有專案標專案列；皆無不標。`WorkTargetPayload` 的 id 本來就是字串。
  */
 export function currentRowKey(target: WorkTargetPayload | null): string | null {
   if (!target) return null;
+  if (target.diagramId !== null) return `d:${target.diagramId}`;
   if (target.systemId !== null) return `s:${target.systemId}`;
   if (target.projectId !== null) return `p:${target.projectId}`;
   return null;
@@ -82,6 +85,40 @@ export function targetIdsForSystem(system: SystemOut): WorkTargetIds {
   return { projectId: String(system.project_id), systemId: String(system.id), diagramId: null };
 }
 
+/** 選定架構圖列 → 三層 id；專案／系統由呼叫端傳入（圖可能只帶 `system_id`）。 */
+export function targetIdsForDiagram(
+  diagram: Pick<MyDiagram, 'id' | 'system_id'>,
+  projectId: number
+): WorkTargetIds {
+  return {
+    projectId: String(projectId),
+    systemId: diagram.system_id == null ? null : String(diagram.system_id),
+    diagramId: String(diagram.id),
+  };
+}
+
+/** 掛在某系統下的架構圖（含草稿；選單會標「草稿」）。依 updated_at／id 新到舊。 */
+export function diagramsOfSystem(
+  diagrams: readonly MyDiagram[],
+  systemId: number
+): MyDiagram[] {
+  return diagrams
+    .filter((d) => d.system_id === systemId)
+    .slice()
+    .sort((a, b) => {
+      const ta = a.updated_at ?? '';
+      const tb = b.updated_at ?? '';
+      if (ta !== tb) return tb.localeCompare(ta);
+      return b.id - a.id;
+    });
+}
+
+/** 架構圖列顯示名稱：草稿加後綴，空標題顯示「（未命名）」。 */
+export function diagramPickerLabel(diagram: Pick<MyDiagram, 'title' | 'diagram_status'>): string {
+  const base = diagram.title.trim() ? diagram.title : '（未命名）';
+  return diagram.diagram_status === 'draft' ? `${base}（草稿）` : base;
+}
+
 /** 搜尋與名稱的正規化：NFKC（全形→半形）、去頭尾空白、小寫。 */
 export function normalize(text: string): string {
   return text.normalize('NFKC').trim().toLowerCase();
@@ -92,35 +129,75 @@ export function normalize(text: string): string {
  *
  * - 查詢為空：全部群組照原順序（伺服器 id 遞增，前端不重排），系統列為已載入者。
  * - 專案名命中：整組保留（顯示該組全部已載入系統）。
- * - 否則只留名稱命中的已載入系統；有命中者 `systemHit`。
+ * - 否則只留名稱命中的已載入系統，或底下架構圖名命中的系統；有命中者 `systemHit`。
  * - 系統清單載入失敗的群組照列（`matched` 依專案名），讓該群組的錯誤與重試仍看得到（`F-05`）。
  * - 其餘群組不顯示。
  */
 export function filterGroups(
   projects: readonly ProjectOut[],
   systemsByProject: ReadonlyMap<number, SystemsEntry>,
-  query: string
+  query: string,
+  diagrams: readonly MyDiagram[] = []
 ): FilteredGroup[] {
   const q = normalize(query);
+  const emptyHits = new Set<number>();
   const out: FilteredGroup[] = [];
   for (const project of projects) {
     const entry = systemsByProject.get(project.id) ?? null;
     const loaded = entry && entry.status === 'loaded' ? entry.systems : [];
     if (q === '') {
-      out.push({ project, entry, systems: loaded, matched: true, systemHit: false });
+      out.push({
+        project,
+        entry,
+        systems: loaded,
+        matched: true,
+        systemHit: false,
+        diagramHitSystemIds: emptyHits,
+      });
       continue;
     }
     if (normalize(project.name).includes(q)) {
-      out.push({ project, entry, systems: loaded, matched: true, systemHit: false });
+      out.push({
+        project,
+        entry,
+        systems: loaded,
+        matched: true,
+        systemHit: false,
+        diagramHitSystemIds: emptyHits,
+      });
       continue;
     }
-    const hits = loaded.filter((s) => normalize(s.name).includes(q));
+    const systemNameHits = loaded.filter((s) => normalize(s.name).includes(q));
+    const diagramHitIds = new Set<number>();
+    const diagramSystems: SystemOut[] = [];
+    for (const s of loaded) {
+      const under = diagramsOfSystem(diagrams, s.id);
+      if (under.some((d) => normalize(d.title).includes(q) || normalize(diagramPickerLabel(d)).includes(q))) {
+        diagramHitIds.add(s.id);
+        if (!systemNameHits.some((h) => h.id === s.id)) diagramSystems.push(s);
+      }
+    }
+    const hits = [...systemNameHits, ...diagramSystems];
     if (hits.length > 0) {
-      out.push({ project, entry, systems: hits, matched: true, systemHit: true });
+      out.push({
+        project,
+        entry,
+        systems: hits,
+        matched: true,
+        systemHit: true,
+        diagramHitSystemIds: diagramHitIds,
+      });
       continue;
     }
     if (entry && entry.status === 'error') {
-      out.push({ project, entry, systems: [], matched: false, systemHit: false });
+      out.push({
+        project,
+        entry,
+        systems: [],
+        matched: false,
+        systemHit: false,
+        diagramHitSystemIds: emptyHits,
+      });
     }
   }
   return out;
