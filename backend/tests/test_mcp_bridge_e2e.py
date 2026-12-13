@@ -471,7 +471,12 @@ class TransportBehaviourTest(E2EBase):
                                              headers={"accept": "application/json, text/event-stream"})
             self.assertEqual(response.status_code, 200)
             self.assertNotIn("mcp-session-id", response.headers)
-            self.assertNotIn("healthz", topo.logs.text())
+            # asyncio 的慢回呼警告（"Executing <Task ... coro=<...>> took N seconds"）會印出當前
+            # coroutine 的名稱，而本測試的函式名稱就含 healthz：CI 機器慢的時候這行會出現並造成
+            # 誤判（2026-12-12，PR #790 的 run 48928947878）。它不是 bridge 的存取紀錄，排除之。
+            bridge_lines = [line for line, record in zip(topo.logs.lines(), list(topo.logs.records))
+                            if record.name != "asyncio"]
+            self.assertNotIn("healthz", "\n".join(bridge_lines))
             self.assertEqual([r for r in topo.logs.records if r.name.startswith("uvicorn.access")], [])
 
     @bounded

@@ -488,7 +488,14 @@ class HierarchyFacade:
         requirement_label: str,
         actor_user_id: int,
     ):
-        """`W4`。`U12 work-orchestrator` 是**唯一寫入端**（契約 `K-07`）。
+        """`W4`。寫入端限**大腦委辦路徑**：`U12 work-orchestrator` 與大腦建圖元件
+        `BrainDiagramCreation`（契約 `K-07` 修訂）。
+
+        `K-07` 原文為「`U12 work-orchestrator` 是唯一寫入端」。261116-brain-create-diagram
+        新增第二個寫入端（經大腦建立架構圖時記一筆「經大腦建立「<名稱>」」，FR7.1），
+        修訂出處：`aidlc/spaces/default/intents/261116-brain-create-diagram/inception/
+        contract-design/contract-summary.md` 的 C5。兩者都是大腦委辦的變更，`source`
+        仍為 `brain_orchestration`（符合 `schema_rbac.sql` 該值的語意），不新增列舉值。
 
         **非冪等（一次異動一列），不得重試**（`BR2.4`）。
 
@@ -625,9 +632,12 @@ class HierarchyFacade:
         return dict(found.names)
 
     def list_diagrams_of_system(
-        self, principal: Principal, *, system_id: int
+        self, principal: Principal, *, system_id: int, include_drafts: bool
     ) -> list:
-        """系統下已掛載的圖：`[(diagram_id, title), ...]`。**唯讀、冪等。**
+        """系統下已掛載的圖：`[(diagram_id, title, diagram_status, updated_at), ...]`，
+        新到舊（`updated_at` 降冪、再 `diagram_id` 降冪）。**唯讀、冪等。**
+
+        `include_drafts` 必填（261116-brain-create-diagram ADR-005／契約 C5）。
 
         專案擁有者與被分享的人，會看到該系統底下全部已掛載的圖。
         其他人回「查不到」（`HierarchyNotFound`），與系統不存在同一種結果。
@@ -641,7 +651,10 @@ class HierarchyFacade:
         if not artifacts_follow_project(self._db, principal, project_id):
             raise HierarchyNotFound(SYSTEM_NOT_FOUND_DETAIL)
         return hierarchy_service.list_diagrams_of_system(
-            self._db, system_id=system_id, owner_user_id=None
+            self._db,
+            system_id=system_id,
+            owner_user_id=None,
+            include_drafts=include_drafts,
         )
 
     def list_diagram_changes(

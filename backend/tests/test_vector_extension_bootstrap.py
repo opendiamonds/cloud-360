@@ -87,6 +87,7 @@ class EnsureVectorExtensionTest(unittest.TestCase):
             mock.patch.object(database, "_ensure_estimate_intake_schema", parent.intake),
             mock.patch.object(database, "_ensure_last_activity_schema", parent.activity),
             mock.patch.object(database, "_ensure_iac_draft_schema", parent.iac),
+            mock.patch.object(database, "_ensure_diagram_status_schema", parent.diagram_status),
             mock.patch.object(
                 database, "_ensure_project_access_schema", parent.project_access
             ),
@@ -115,6 +116,7 @@ class EnsureVectorExtensionTest(unittest.TestCase):
             "intake",
             "activity",
             "iac",
+            "diagram_status",
             "project_access",
         ):
             self.assertGreater(
