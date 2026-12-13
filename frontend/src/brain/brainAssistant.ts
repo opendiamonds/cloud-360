@@ -15,8 +15,13 @@ export interface BrainAssistantValue {
   setOpen: (open: boolean) => void;
   draft: string;
   setDraft: (draft: string) => void;
-  /** 收合期間是否有新的大腦回覆（入口頁的回覆不算，見 `BrainConnection.assistantReplyCount`）。 */
+  /** 收合期間是否有新的大腦回覆（入口頁與展開的嵌入式大腦面板內的回覆不算）。 */
   unread: boolean;
+  /** 目前頁面是否有展開中的嵌入式大腦對話框（例如工作區左側展開時，右下角浮動小圖隱藏）。 */
+  embeddedOpen: boolean;
+  /** 工作區左側大腦對話面板是否收合。 */
+  workspacePanelCollapsed: boolean;
+  setWorkspacePanelCollapsed: (collapsed: boolean) => void;
 }
 
 export const BrainAssistantContext = createContext<BrainAssistantValue | undefined>(undefined);

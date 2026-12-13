@@ -13,10 +13,12 @@ import { useCollaboration } from '../hooks/useCollaboration';
 import { apiUrl } from '../config/api';
 import { isCanvasDirty } from '../utils/unsavedWork';
 import { isNewDiagramHandoff } from '../projects/workspaceHandoff';
+import { useBrainAssistant } from '../brain/brainAssistant';
 import { useBrainSession } from '../brain/brainSession';
 import { useWorkspaceTargetSync } from '../brain/useWorkspaceTargetSync';
 import { ContextBar } from '../components/brain/ContextBar';
 import { SyncNotice } from '../components/brain/SyncNotice';
+import { WorkspaceBrainPanel } from '../components/brain/WorkspaceBrainPanel';
 import type { components } from '../types/api';
 
 /**
@@ -106,21 +108,18 @@ export const WorkspacePage = () => {
   const [selectedProvider, setSelectedProvider] = useState<'aws' | 'azure' | 'gcp' | 'compound'>('compound');
   const [messages, setMessages] = useState<Message[]>([DEFAULT_WELCOME]);
   const [saveStatus, setSaveStatus] = useState<DiagramSaveStatus>('no-file');
-  const [chatCollapsed, setChatCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem('cloud360.workspace.chatCollapsed') === '1';
-    } catch {
-      return false;
-    }
-  });
   const [canvasLayoutEpoch, setCanvasLayoutEpoch] = useState(0);
 
   // U14：大腦掛點（脈絡列、同步提示）只在 K1 view 時掛載；無 K1 時不開連線，
   // 同步掛點的全部入口為 no-op（security-design §六之二、nfr-design R-05）。
-  // 部署後追加「全站大腦小助手」（2026-11-15）：連線改為全站一條（BrainConnectionProvider，路由 /workspace
-  // 推導 page='workspace'），本頁不再自己開；`enabled` 即 K1 view。「問大腦」面板由浮動小助手取代。
+  // 工作區在有 K1 時左側直接嵌入大腦小助手對話框（展開時右下角浮動小圖隱藏，收合時右下角浮動小圖恢復顯示）；
+  // 無 K1 時保留原本的 ChatBox。
   const brain = useBrainSession();
   const brainEnabled = brain.enabled;
+  const {
+    workspacePanelCollapsed: chatCollapsed,
+    setWorkspacePanelCollapsed: setChatCollapsed,
+  } = useBrainAssistant();
   // 首次對齊要開的圖交給既有 handleLoadDiagram（定義在下方）；以 ref 轉送，只在事件回呼內被讀取。
   const loadDiagramRef = useRef<(id: number) => void>(() => undefined);
   const openDiagramForBrain = useCallback((id: number) => loadDiagramRef.current(id), []);
@@ -135,18 +134,10 @@ export const WorkspacePage = () => {
   const markBrainOrigin = brainSync.markOrigin;
 
   const toggleChatCollapsed = useCallback(() => {
-    setChatCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('cloud360.workspace.chatCollapsed', next ? '1' : '0');
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
+    setChatCollapsed(!chatCollapsed);
     // 等寬度 transition 後再通知 draw.io 重算 viewport
     window.setTimeout(() => setCanvasLayoutEpoch((n) => n + 1), 320);
-  }, []);
+  }, [chatCollapsed, setChatCollapsed]);
 
   // Sidebar 收合獨立於 Chat；變更時同樣 bump layoutEpoch
   useEffect(() => {
@@ -1140,19 +1131,26 @@ export const WorkspacePage = () => {
         </div>
       )}
 
-      <ChatBox
-        messages={messages}
-        onGenerate={handleGenerate}
-        onClearChat={handleClearChat}
-        onFullReset={handleFullReset}
-        isGenerating={isGenerating}
-        progress={progress}
-        canEdit={canEditArch}
-        canReview={canReviewArch}
-        userDisplayName={user?.username}
-        collapsed={chatCollapsed}
-        onToggleCollapsed={toggleChatCollapsed}
-      />
+      {brainEnabled ? (
+        <WorkspaceBrainPanel
+          collapsed={chatCollapsed}
+          onToggleCollapsed={toggleChatCollapsed}
+        />
+      ) : (
+        <ChatBox
+          messages={messages}
+          onGenerate={handleGenerate}
+          onClearChat={handleClearChat}
+          onFullReset={handleFullReset}
+          isGenerating={isGenerating}
+          progress={progress}
+          canEdit={canEditArch}
+          canReview={canReviewArch}
+          userDisplayName={user?.username}
+          collapsed={chatCollapsed}
+          onToggleCollapsed={toggleChatCollapsed}
+        />
+      )}
       <div className="flex-1 flex flex-col min-w-0 relative h-full">
       <DrawioCanvas
         ref={canvasRef}
