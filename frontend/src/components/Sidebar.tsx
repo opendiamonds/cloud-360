@@ -5,6 +5,7 @@ import { useLayoutNav } from './NavChromeContext';
 import { canSeeMemoryEntry } from '../memory/memoryEntry';
 import { IAC_GROUP_LABEL, IAC_NAV_ITEMS } from '../iac/iacNav';
 import { FEATURE_GROUPS, canSeeService } from '../nav/featureGroups';
+import { BrainIcon } from './brain/BrainIcon';
 
 export const Sidebar: React.FC = () => {
   const { user, logout, can, canArch, isAuthenticated } = useAuth();
@@ -145,7 +146,8 @@ export const Sidebar: React.FC = () => {
             <nav className="space-y-1 px-2" aria-label="入口">
               {/* end：只有 / 本身算目前頁（aria-current 由 NavLink 依比對結果設定）。 */}
               <NavLink to="/" end data-testid="sidebar-entry-link" className={linkClass}>
-                入口
+                <BrainIcon className="w-4 h-4 shrink-0" />
+                <span>Cloud Copilot</span>
               </NavLink>
             </nav>
           </div>

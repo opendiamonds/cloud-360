@@ -18,6 +18,7 @@ import httpx
 import xml.etree.ElementTree as ET
 
 from services.diagram_builder import (
+    N8N_ICON_TIMEOUT_SECONDS,
     _normalise_icon_name,
     build_compound_diagram_xml,
     fetch_icon_from_n8n,
@@ -83,7 +84,7 @@ class TestIconServiceGateway(unittest.IsolatedAsyncioTestCase):
         client.post.assert_called_once()
         _, kwargs = client.post.call_args
         self.assertEqual(kwargs.get("json"), {"service": "ec2success", "provider": "compound"})
-        self.assertEqual(kwargs.get("timeout"), 5.0)
+        self.assertEqual(kwargs.get("timeout"), N8N_ICON_TIMEOUT_SECONDS)
 
     async def test_fetch_icon_compound_timeout_fallback(self):
         """BR1.2 & BR1.3: Timeout triggers fallback SVG without unhandled exception."""

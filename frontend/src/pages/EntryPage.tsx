@@ -8,6 +8,7 @@ import { ConversationView } from '../components/brain/ConversationView';
 import { EntryEmptyState } from '../components/brain/EntryEmptyState';
 import { ConnectionNotice } from '../components/brain/ConnectionNotice';
 import { BrainInput } from '../components/brain/BrainInput';
+import { BrainIcon } from '../components/brain/BrainIcon';
 
 /**
  * EntryPage — 入口頁（路由 `/`，`K1 view`；`U14 entry-page-ui`）
@@ -33,7 +34,10 @@ export const EntryPage = () => {
   return (
     <div data-testid="brain-entry-page" className="flex h-full flex-col bg-gray-50">
       <header className="flex items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3">
-        <h1 className="text-xl font-bold tracking-tight text-gray-900">入口</h1>
+        <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-gray-900">
+          <BrainIcon className="w-5 h-5 text-brand-600 shrink-0" />
+          <span>Cloud Copilot</span>
+        </h1>
         {/* INV-3（BR91.5）：與 Sidebar 同一判定，不另寫。 */}
         {canSeeMemoryEntry({ isAuthenticated }) && (
           <Link to="/memory" data-testid="brain-memory-shortcut" className="text-sm font-semibold text-brand-700 hover:underline">

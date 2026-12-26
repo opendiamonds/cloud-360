@@ -1681,10 +1681,10 @@ _SERVICE_ABBREVIATIONS = {
     "ecs": "elastic container service",
     "eks": "elastic kubernetes service",
     "elb": "elastic load balancing",
-    "alb": "application load balancer",
-    "nlb": "network load balancer",
-    "application load balancer": "application load balancer",
-    "network load balancer": "network load balancer",
+    "alb": "elastic load balancing",
+    "nlb": "elastic load balancing",
+    "application load balancer": "elastic load balancing",
+    "network load balancer": "elastic load balancing",
     "cloudwatch alarm": "cloudwatch",
     "cloudwatch alarms": "cloudwatch",
     "iam": "identity and access management",
@@ -1722,19 +1722,6 @@ _SERVICE_ABBREVIATIONS = {
     "application gateway waf v2": "application gateway",
     "application gateway waf": "application gateway",
 }
-
-
-def _normalise_icon_name(text: str) -> str:
-    """比對用的正規化形式。
-
-    目錄裡同一個服務有三種寫法：`AWS Lambda`、`CloudWatch`、
-    `Auto-Scaling-group.svg`。統一成小寫、無副檔名、無 AWS/Amazon 前綴、
-    以單一空白分隔的詞序列，好讓「完全相同」成為可判定的條件。
-    """
-    text = re.sub(r"\.svg$", "", text.strip(), flags=re.IGNORECASE)
-    text = re.sub(r"[^a-zA-Z0-9]+", " ", text).lower().strip()
-    text = re.sub(r"^(aws|amazon)\s+", "", text)
-    return re.sub(r"\s+", " ", text).strip()
 
 
 def _icon_match_score(service_name: str, icon_name: str) -> int:
@@ -1830,6 +1817,10 @@ import html
 import sys
 
 _ICON_CACHE: dict[tuple[str, str], str] = {}
+#: provider 小寫 → n8n 回傳的整份圖示目錄清單，避免單張圖每個節點重複下載 1–3.5 MB。
+_CATALOG_CACHE: dict[str, list[dict[str, Any]]] = {}
+#: 實測 n8n webhook 冷啟動首筆回應可達 50s；拉長逾時避免首輪全部落入灰底佔位圖。
+N8N_ICON_TIMEOUT_SECONDS = 60.0
 
 
 def generate_fallback_svg(service_name: str) -> str:
@@ -1854,33 +1845,60 @@ def generate_fallback_svg(service_name: str) -> str:
 _LOGGED_ICON_PROVIDERS = frozenset({"aws", "gcp", "azure", "compound"})
 
 
+def _safe_log_provider(provider: str) -> str:
+    """節點名稱屬於圖的內容，供應商也可能是 AI 自行填寫的文字：日誌只記已知的供應商。"""
+    key = (provider or "").strip().lower()
+    return key if key in _LOGGED_ICON_PROVIDERS else "other"
+
+
+def _lookup_svg_in_catalog(
+    catalog: list[dict[str, Any]],
+    *,
+    service_name: str,
+    search_name: str,
+    provider: str,
+) -> str | None:
+    log_provider = _safe_log_provider(provider)
+    entry = _select_icon_entry(catalog, search_name)
+    if entry is None:
+        logger.warning(
+            "n8n 目錄（%d 項，供應商：%s）查無圖示，改用灰底佔位圖",
+            len(catalog),
+            log_provider,
+        )
+        return None
+    svg = _svg_from_entry(entry)
+    if svg:
+        return svg
+    logger.warning(
+        "n8n 目錄項（供應商：%s）不含 SVG 內容，改用灰底佔位圖",
+        log_provider,
+    )
+    return None
+
+
 async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
     """
     向 n8n webhook 取得服務 SVG。
     支援 provider="compound" 混合雲上行契約。
     使用 _normalise_icon_name 去除所有括號與加號後綴並進行正規化。
     若未設定 N8N_WEBHOOK_URL 或請求失敗，回傳灰底文字 fallback SVG（若 provider="compound" 採用 40x40 規格）。
-    具備記憶體快取避免重複查詢。
+    僅快取成功取得的圖示與整份 provider 目錄；逾時／失敗產生的灰底不寫入快取，確保服務恢復後可立即取得真實圖示。
     """
-    cache_key = (service_name.strip(), (provider or "").strip().lower())
-    # 記憶體快取以降低外部 HTTP 請求頻率
-    if cache_key in _ICON_CACHE and not os.environ.get("DISABLE_ICON_CACHE"):
+    provider_key = (provider or "").strip().lower()
+    cache_key = (service_name.strip(), provider_key)
+    cache_enabled = not os.environ.get("DISABLE_ICON_CACHE")
+    if cache_enabled and cache_key in _ICON_CACHE:
         return _ICON_CACHE[cache_key]
 
     search_name = _normalise_icon_name(service_name)
     if not search_name:
         search_name = service_name.strip()
-    # 節點名稱屬於圖的內容，供應商也可能是 AI 自行填寫的文字：日誌只記已知的供應商。
-    log_provider = (provider or "").strip().lower()
-    if log_provider not in _LOGGED_ICON_PROVIDERS:
-        log_provider = "other"
+
+    log_provider = _safe_log_provider(provider)
     logger.info("呼叫 n8n 圖示服務 provider=%s", log_provider)
 
-    webhook_url = os.environ.get("N8N_WEBHOOK_URL")
-    n8n_user = os.environ.get("N8N_USER")
-    n8n_password = os.environ.get("N8N_PASSWORD")
-
-    is_compound = (provider or "").lower() == "compound"
+    is_compound = provider_key == "compound"
     if is_compound:
         fallback_svg = generate_fallback_svg(service_name)
     else:
@@ -1891,13 +1909,25 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
             f'fill="black" font-size="14">{service_name}</text></svg>'
         )
 
+    webhook_url = os.environ.get("N8N_WEBHOOK_URL")
     if not webhook_url:
-        _ICON_CACHE[cache_key] = fallback_svg
         return fallback_svg
 
-    auth = None
-    if n8n_user and n8n_password:
-        auth = (n8n_user, n8n_password)
+    if cache_enabled and provider_key in _CATALOG_CACHE:
+        svg = _lookup_svg_in_catalog(
+            _CATALOG_CACHE[provider_key],
+            service_name=service_name,
+            search_name=search_name,
+            provider=provider,
+        )
+        if svg:
+            _ICON_CACHE[cache_key] = svg
+            return svg
+        return fallback_svg
+
+    n8n_user = os.environ.get("N8N_USER")
+    n8n_password = os.environ.get("N8N_PASSWORD")
+    auth = (n8n_user, n8n_password) if (n8n_user and n8n_password) else None
 
     try:
         async with httpx.AsyncClient() as client:
@@ -1905,7 +1935,7 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
                 webhook_url,
                 json={"service": search_name, "provider": provider},
                 auth=auth,
-                timeout=5.0
+                timeout=N8N_ICON_TIMEOUT_SECONDS,
             )
             if response.status_code != 200:
                 logger.warning(
@@ -1913,48 +1943,44 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
                     log_provider,
                     response.status_code,
                 )
-                _ICON_CACHE[cache_key] = fallback_svg
                 return fallback_svg
 
             content = response.text.strip()
             if content.startswith("<svg"):
-                _ICON_CACHE[cache_key] = content
+                if cache_enabled:
+                    _ICON_CACHE[cache_key] = content
                 return content
 
             try:
                 data = response.json()
 
                 if isinstance(data, list):
-                    entry = _select_icon_entry(data, search_name)
-                    if entry is None:
-                        logger.warning(
-                            "n8n 目錄（%d 項，供應商：%s）查無圖示，改用灰底佔位圖",
-                            len(data),
-                            log_provider,
-                        )
-                        _ICON_CACHE[cache_key] = fallback_svg
-                        return fallback_svg
-                    svg = _svg_from_entry(entry)
-                    if svg:
-                        _ICON_CACHE[cache_key] = svg
-                        return svg
-                    logger.warning(
-                        "n8n 目錄項（供應商：%s）不含 SVG 內容，改用灰底佔位圖",
-                        log_provider,
+                    if cache_enabled and data:
+                        _CATALOG_CACHE[provider_key] = data
+                    svg = _lookup_svg_in_catalog(
+                        data,
+                        service_name=service_name,
+                        search_name=search_name,
+                        provider=provider,
                     )
-                    _ICON_CACHE[cache_key] = fallback_svg
+                    if svg:
+                        if cache_enabled:
+                            _ICON_CACHE[cache_key] = svg
+                        return svg
                     return fallback_svg
 
                 elif isinstance(data, dict):
                     svg = _svg_from_entry(data)
                     if svg:
-                        _ICON_CACHE[cache_key] = svg
+                        if cache_enabled:
+                            _ICON_CACHE[cache_key] = svg
                         return svg
                     nested = data.get("data")
                     if isinstance(nested, dict):
                         svg = _svg_from_entry(nested)
                         if svg:
-                            _ICON_CACHE[cache_key] = svg
+                            if cache_enabled:
+                                _ICON_CACHE[cache_key] = svg
                             return svg
 
             except Exception:
@@ -1966,7 +1992,6 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
             "向 n8n 取得圖示失敗（供應商：%s） error=%s", log_provider, current_error_label()
         )
 
-    _ICON_CACHE[cache_key] = fallback_svg
     return fallback_svg
 
 
