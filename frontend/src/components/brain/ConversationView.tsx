@@ -1,4 +1,5 @@
 import React from 'react';
+import { findActiveBrainChoices } from '../../brain/brainChoiceOptions';
 import { useBrainSession } from '../../brain/brainSession';
 import { PENDING_ANCHOR, useBrainTranscript, type NoticeItem, type UserItem } from '../../brain/brainTranscript';
 import { ClarifyCandidates } from './ClarifyCandidates';
@@ -90,6 +91,7 @@ export const ConversationView: React.FC<{ emptyState?: React.ReactNode }> = ({ e
     conn.target !== null &&
     (conn.target.projectId !== null || conn.target.systemId !== null || conn.target.diagramId !== null);
   const remembered = seg.items.length === 0 && (targetHasLevel || conn.workItems.length > 0);
+  const activeChoices = findActiveBrainChoices(seg.items);
 
   return (
     <div data-testid="brain-conversation" className="flex flex-col gap-3">
@@ -118,7 +120,11 @@ export const ConversationView: React.FC<{ emptyState?: React.ReactNode }> = ({ e
           );
         }
         return (
-          <StreamingMessage key={item.id} item={item}>
+          <StreamingMessage
+            key={item.id}
+            item={item}
+            choiceOptions={activeChoices?.itemId === item.id ? activeChoices.options : undefined}
+          >
             <WorkItemList workItemIds={anchored(item.id)} />
           </StreamingMessage>
         );

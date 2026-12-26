@@ -9,19 +9,22 @@ export type ChatChoiceOption = {
 };
 
 const OPTION_LINE =
-  /^([A-Ea-e])[.．、)）:\s]\s*(.+?)\s*$/;
+  /^(?:[-•*]\s*)?([A-Ea-e])[.．、)）:：]\s*(.+?)\s*$/;
+
+const ADVICE_HINT = /不確定|建議|推薦|聽聽|您決定|你決定|交給你|交給您/;
 
 function isOtherLabel(label: string): boolean {
   const t = label.trim();
+  if (ADVICE_HINT.test(t)) return false;
   return (
     t === '其他' ||
     t.startsWith('其他') ||
-    /other/i.test(t)
+    /\bother\b/i.test(t)
   );
 }
 
 /**
- * 找出訊息中連續的選項列（至少 2 項）。
+ * 找出訊息中連續的選項列（至少 2 項，允許選項間夾雜空行且字母須遞增）。
  * 取最接近結尾的那一組（避免誤判內文例句）。
  */
 export function parseChoiceOptions(content: string): ChatChoiceOption[] {
@@ -40,7 +43,6 @@ export function parseChoiceOptions(content: string): ChatChoiceOption[] {
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) {
-      flush();
       continue;
     }
     const m = line.match(OPTION_LINE);
@@ -50,6 +52,10 @@ export function parseChoiceOptions(content: string): ChatChoiceOption[] {
     }
     const key = m[1].toUpperCase();
     const label = m[2].trim();
+    const prevKey = current.length > 0 ? current[current.length - 1].key : null;
+    if (prevKey !== null && key.charCodeAt(0) <= prevKey.charCodeAt(0)) {
+      flush();
+    }
     current.push({
       key,
       label,

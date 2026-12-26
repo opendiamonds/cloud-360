@@ -2305,4 +2305,99 @@ test.describe('U14 entry page', () => {
     await expect(conv(page).getByText(`${M}-keyboard-回覆`)).toBeVisible();
     await expect(page.getByTestId('brain-input')).toHaveValue('');
   });
+
+  /**
+   * @purpose 大腦轉送架構設計的 A～E 選擇題（即使後面緊接著「等你回覆」提示訊息，且選項間含空行或全形冒號）時，提問泡泡下方須渲染可點擊按鈕；點選一般選項或「其他 / 我還不確定，想聽聽您的建議」須直接送出完整選項文字，並在送出後收起舊按鈕。
+   * @ui / | 入口頁 brain-stream-message、brain-choice-options、brain-choice-A、brain-choice-E、brain-conversation
+   * @given 攔截層：/api/brain/ws 由假大腦伺服器扮演；已登入且具 K1；入口頁已就緒
+   * @step 使用者送出一句架構需求，伺服器依序送出「帶 A～E 選擇題的架構設計提問（t-ch1）」與「架構設計在等你回覆上面的問題（t-ch2）」 | t-ch1 泡泡下出現 brain-choice-options 與 A～E 共 5 顆按鈕
+   * @step 點選 brain-choice-A | 假伺服器收到第 2 則 user_message，其 text 為「A. AWS」；原本的 brain-choice-options 收起為 0 個
+   * @step 伺服器再送出一輪帶空行與全形冒號、含「E. 其他 / 我還不確定，想聽聽您的建議」的提問（t-ch3），點選 brain-choice-E | 假伺服器收到第 3 則 user_message，其 text 為「E. 其他 / 我還不確定，想聽聽您的建議」
+   * @pass 選擇題按鈕在「等你回覆」提示跟隨後仍正確掛在提問上，點擊一般項與含建議語意之 E 項皆直接送出完整文字且舊按鈕自動收起
+   * @story US1.1
+   */
+  test('大腦架構提問選擇題顯示按鈕且點選直接送出完整選項', async ({ page }) => {
+    const h = await setup(page);
+    await page.goto('/');
+    await waitReady(page);
+    await say(page, `${M}-choice-幫我畫電商架構圖`);
+    await expect.poll(() => h.server.framesOf('user_message').length).toBe(1);
+
+    const question1 = [
+      '請問這個系統預計使用哪個雲端平台？',
+      '請選擇：',
+      'A. AWS',
+      'B. GCP',
+      'C. Azure',
+      'D. 混合雲 (AWS + Azure + GCP 多雲互聯)',
+      'E. 其他 / 我還不確定，想聽聽您的建議',
+    ].join('\n');
+    h.server.send(F.turnFrames('t-ch1', question1));
+    h.server.send(F.turnFrames('t-ch2', '建立架構圖：架構設計在等你回覆上面的問題，直接回答即可'));
+
+    const q1Msg = page.locator('[data-testid="brain-stream-message"][data-turn-id="t-ch1"]');
+    const choices1 = q1Msg.getByTestId('brain-choice-options');
+    await expect(choices1).toBeVisible();
+    await expect(choices1.getByTestId('brain-choice-A')).toContainText('AWS');
+    await expect(choices1.getByTestId('brain-choice-E')).toContainText('我還不確定');
+
+    await choices1.getByTestId('brain-choice-A').click();
+    await expect.poll(() => h.server.framesOf('user_message').length).toBe(2);
+    expect(h.server.framesOf('user_message')[1].payload).toMatchObject({ text: 'A. AWS' });
+    await expect(conv(page).getByTestId('brain-choice-options')).toHaveCount(0);
+
+    const question2 = [
+      '接下來請選擇運算層架構：',
+      '',
+      'A：EC2 虛擬機',
+      '',
+      'B：Amazon EKS 容器叢集',
+      '',
+      'E：其他 / 我還不確定，想聽聽您的建議',
+    ].join('\n');
+    h.server.send(F.turnFrames('t-ch3', question2));
+
+    const q2Msg = page.locator('[data-testid="brain-stream-message"][data-turn-id="t-ch3"]');
+    const choices2 = q2Msg.getByTestId('brain-choice-options');
+    await expect(choices2).toBeVisible();
+    await choices2.getByTestId('brain-choice-E').click();
+    await expect.poll(() => h.server.framesOf('user_message').length).toBe(3);
+    expect(h.server.framesOf('user_message')[2].payload).toMatchObject({
+      text: 'E. 其他 / 我還不確定，想聽聽您的建議',
+    });
+  });
+
+  /**
+   * @purpose 大腦選擇題中純「其他」按鈕（不含建議／不確定語意）點擊時不得送出「其他」字面給後端，須將焦點移至 brain-input 方便使用者直接輸入自訂需求。
+   * @ui / | 入口頁 brain-choice-options、brain-choice-C、brain-input
+   * @given 攔截層：/api/brain/ws 由假大腦伺服器扮演；已登入且具 K1；入口頁已就緒
+   * @step 使用者送出一句需求，伺服器送出含「C. 其他（請自行說明）」的選擇題（t-ch-other） | 對話區出現 brain-choice-C
+   * @step 點選 brain-choice-C | user_message 維持 1 則不增加；焦點落在 brain-input；brain-choice-options 仍可見
+   * @pass 點選純「其他」只聚焦輸入框而不誤送出
+   * @story US1.1
+   */
+  test('大腦選擇題點選純其他按鈕聚焦輸入框而不直接送出', async ({ page }) => {
+    const h = await setup(page);
+    await page.goto('/');
+    await waitReady(page);
+    await say(page, `${M}-choice-other-需求`);
+    await expect.poll(() => h.server.framesOf('user_message').length).toBe(1);
+
+    const question = [
+      '資料庫層傾向哪一種？',
+      'A. Amazon Aurora',
+      'B. DynamoDB',
+      'C. 其他（請自行說明）',
+    ].join('\n');
+    h.server.send(F.turnFrames('t-ch-other', question));
+
+    const choices = page.getByTestId('brain-choice-options');
+    await expect(choices).toBeVisible();
+    await choices.getByTestId('brain-choice-C').click();
+
+    expect(h.server.framesOf('user_message').length).toBe(1);
+    const focusedTestId = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+    expect(focusedTestId).toBe('brain-input');
+    await expect(choices).toBeVisible();
+  });
 });

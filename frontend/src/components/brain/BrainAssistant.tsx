@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useBrainSession } from '../../brain/brainSession';
 import { useBrainAssistant } from '../../brain/brainAssistant';
 import { isEntryPagePath, pageForPath } from '../../brain/brainRoutePage';
+import { BrainIcon } from './BrainIcon';
 import { BrainInput } from './BrainInput';
 import { ConnectionNotice } from './ConnectionNotice';
 import { ContextBar } from './ContextBar';
@@ -137,9 +138,23 @@ export const BrainAssistant: React.FC = () => {
           open ? 'hidden md:flex' : 'flex'
         }`}
       >
-        <span aria-hidden="true" className="text-sm font-bold">
-          {open ? '×' : '大腦'}
-        </span>
+        {open ? (
+          <svg
+            className="w-6 h-6"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        ) : (
+          <BrainIcon className="w-6 h-6" />
+        )}
         {unread && (
           <span
             data-testid="brain-assistant-unread"
