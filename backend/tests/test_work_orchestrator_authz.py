@@ -31,9 +31,12 @@ from database import get_db
 from main import app
 from models import DiagramChangeRecord
 from services.auth import create_access_token
+from services.design_agent import run_design_agent
+from services.design_conversation import DesignConversationStore, DesignTarget
 from services.hierarchy_facade import mint_principal
 from services.work_orchestrator import WorkOrchestrator
 from tests.helpers import close_session, make_diagram, make_session, make_user
+from tests.test_design_isolation import ScriptedLLM, fake_design_agent
 from tests.test_work_orchestrator_flow import ARCH, COST, decision, session
 from tests.work_orchestrator_fakes import (
     SESSION_KEY,
@@ -47,6 +50,7 @@ from tests.work_orchestrator_fakes import (
 FORBIDDEN_A1 = "你沒有使用架構設計的權限，或帳號已被停用"
 FORBIDDEN_C1 = "你沒有使用成本分析的權限，或帳號已被停用"
 EXPIRED = "登入已過期，請重新登入後再說一次"
+EARLIER_HEADING = "【使用者先前對這張圖的要求】"
 
 
 async def _fake_design_agent(payload, current_xml, **_kwargs):
@@ -117,6 +121,33 @@ class RealAppAuthorizationTest(unittest.TestCase):
         records = self.db.query(DiagramChangeRecord).all()
         self.assertEqual([(r.diagram_id, r.actor_user_id) for r in records],
                          [(diagram.id, self.architect.id)])
+
+    def test_brain_generation_through_the_real_endpoint_keeps_each_diagram_apart(self):
+        """
+        @purpose 大腦交辦經真實端點與設計代理完成，而且前文只跟著本人與同一張圖（K-07）
+        @given alice 有兩張圖；AI 與佈局引擎以替身取代
+        @step 對第一張圖交辦 | 工作項完成，原話存在 alice 與第一張圖名下
+        @step 對第二張圖交辦 | 送給 AI 的內容不含先前的要求
+        @step 再對第一張圖交辦 | 送給 AI 的內容含先前的要求
+        @pass 三次都完成，前文範圍正確
+        @api POST /api/architecture/generate -> 200 | 大腦產圖
+        @story US3.6 AC3.6.1、AC3.6.2
+        """
+        first = make_diagram(self.db, owner=self.architect, title="訂單")
+        second = make_diagram(self.db, owner=self.architect, title="會員")
+        store = DesignConversationStore()
+        llm = ScriptedLLM()
+        with (
+            mock.patch("services.agent_router.run_design_agent", run_design_agent),
+            fake_design_agent(llm, store),
+        ):
+            for diagram, saved in ((first, 1), (second, 1), (first, 1)):
+                item = self._run(self.architect, ARCH, diagram_id=diagram.id)
+                self.assertEqual(item["status"], "完成", item["failureReason"])
+                target = DesignTarget.for_diagram(diagram.id)
+                self.assertEqual(len(store.read(self.architect.id, target)), saved)
+        earlier = [EARLIER_HEADING in prompt for prompt in llm.prompts]
+        self.assertEqual(earlier, [False, False, True])
 
     def test_a1_denied_role_fails_with_the_permission_phrase(self):
         """被分享的圖讓讀圖（A1 view）通過，拒絕發生在 A1 產圖端點本身（A1 edit）。"""

@@ -53,7 +53,7 @@ export interface paths {
         /**
          * Chat And Generate
          * @description A1 入口：轉發至 Design Agent，以 SSE 串流回傳。
-         *     需具備架構圖生成編輯權（A1／A2／A4）。
+         *     需具備架構圖生成編輯權（A1／A2／A4），並能讀取指定的架構圖；草稿也可以產圖。
          */
         post: operations["chat_and_generate_api_architecture_generate_post"];
         delete?: never;
@@ -1543,8 +1543,18 @@ export interface components {
         ChatRequest: {
             /** Current Xml */
             current_xml?: string | null;
+            /** Diagram Id */
+            diagram_id?: number | null;
             /** Messages */
             messages: components["schemas"]["Message"][];
+            /**
+             * Origin
+             * @default dialog
+             * @enum {string}
+             */
+            origin: "dialog" | "brain";
+            /** Work Id */
+            work_id?: string | null;
         };
         /** CheckItemModel */
         CheckItemModel: {
@@ -2255,6 +2265,13 @@ export interface components {
             /** Quantity Ordinals */
             quantity_ordinals: number[];
         };
+        /** PageOutdatedResponse */
+        PageOutdatedResponse: {
+            /** Code */
+            code: string;
+            /** Detail */
+            detail: string;
+        };
         /** PatchAuthorizationRequest */
         PatchAuthorizationRequest: {
             /** Requested Role */
@@ -2724,6 +2741,8 @@ export interface components {
             persist_review: boolean;
             /** Provider */
             provider?: string | null;
+            /** Work Id */
+            work_id?: string | null;
         };
     };
     responses: never;
@@ -2809,13 +2828,20 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description Validation Error */
+            /** @description 找不到架構圖或無權限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 沒有恰好一個格式正確的對象 */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["PageOutdatedResponse"];
                 };
             };
         };
@@ -2842,6 +2868,13 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
+            /** @description 找不到架構圖或無權限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description 草稿不得用於此操作（detail：這張圖還是草稿，請先完成產圖） */
             409: {
                 headers: {
@@ -2849,13 +2882,13 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description 沒有恰好一個格式正確的對象 */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["PageOutdatedResponse"];
                 };
             };
         };

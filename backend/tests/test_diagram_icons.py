@@ -161,9 +161,19 @@ class FetchFallsBackLoudly(unittest.IsolatedAsyncioTestCase):
         self.assertIn("503", logged)
 
     async def test_catalogue_miss_is_logged(self):
+        """
+        @purpose 目錄查無圖示時留下紀錄，但不記節點名稱（NFR4.1）
+        @given 目錄中沒有要找的服務
+        @step 取得圖示 | 回傳灰底佔位圖
+        @step 檢視日誌 | 有供應商與目錄筆數，沒有節點名稱
+        @pass 看得出是哪一家的目錄缺圖，且不含圖的內容
+        @story US3.6
+        """
         svg, logged = await self._fetch(_response(payload=CATALOGUE), service="Cloud Spanner")
         self.assertIn("#cccccc", svg)
-        self.assertIn("Cloud Spanner", logged)
+        self.assertIn("aws", logged)
+        self.assertIn(str(len(CATALOGUE)), logged)
+        self.assertNotIn("spanner", logged.lower())
 
     async def test_matched_entry_without_svg_is_logged(self):
         payload = [{"icon_name": "AWS Lambda"}]

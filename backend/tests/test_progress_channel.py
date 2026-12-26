@@ -20,6 +20,7 @@ from langchain_core.messages import AIMessage
 from tests.helpers import backend_dir  # noqa: F401 — ensures path + psycopg stub
 
 from services import design_agent
+from services.design_conversation import DesignContext, DesignTarget
 from services.progress_channel import (
     DROPPABLE_EVENT_TYPES,
     MAX_BUFFERED_EVENTS,
@@ -362,8 +363,13 @@ class RunDesignAgentIsolationIntegrationTest(unittest.IsolatedAsyncioTestCase):
             try:
                 async for event in design_agent.run_design_agent(
                     [{"role": "user", "content": "畫一張圖"}],
-                    thread_id=f"thread-{provider}",
                     request_key=request_key,
+                    design_context=DesignContext(
+                        user_id=1,
+                        target=DesignTarget.for_work(f"work-{provider}"),
+                        entry="dialog",
+                        include_utterances=False,
+                    ),
                 ):
                     collected.append((event["type"], event["content"]))
                     if signal is not None and event["type"] == "xml":
@@ -380,7 +386,7 @@ class RunDesignAgentIsolationIntegrationTest(unittest.IsolatedAsyncioTestCase):
                  → ProgressChannel → drain）的兩個重疊請求，事件必須各回各家。
                  這條路徑是本單元主要失敗模式的所在，而斷掉時 12 個已核可測試
                  全部仍綠。
-        @given 兩個併發的 run_design_agent 呼叫，各自的鍵與 thread_id 皆不同，
+        @given 兩個併發的 run_design_agent 呼叫，各自的鍵與設計脈絡皆不同，
                LLM 與佈局引擎為替身（前例 test_langgraph_migration.py，不需新 seam）
         @step A 跑到收到自己的 xml 後停在 barrier | A 已收到自己的進度與 xml
         @step B 在 A 停住時整段跑完 | B 收到自己的進度與 xml

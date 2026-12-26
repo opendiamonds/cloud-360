@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/auth-context';
 import { apiUrl } from '../config/api';
 import { LensCriteriaEditor } from '../components/LensCriteriaEditor';
@@ -12,6 +12,7 @@ import { useBrainSession } from '../brain/brainSession';
 import { useAssessmentTargetSync } from '../brain/useAssessmentTargetSync';
 import { ContextBar } from '../components/brain/ContextBar';
 import { SyncNotice } from '../components/brain/SyncNotice';
+import { OPTIMIZING_REASON } from '../utils/unsavedWork';
 import type { components } from '../types/api';
 
 /**
@@ -110,7 +111,18 @@ type CollabDraftReview = {
   passed?: boolean;
 };
 
+/** 優化開始時的圖、內容與評核；結果只屬於這張圖（BR4.2）。 */
+type OptimizeBaseline = {
+  diagramId: number;
+  xml: string;
+  review: Review | null;
+};
+
+/** 一次評核的對象；換圖後，這次評核較晚到達的事件不再更新畫面。 */
+type ReviewRun = { target: number | null };
+
 type OptimizeDraft = {
+  diagramId: number;
   baselineXml: string;
   newXml: string;
   baselineReview: Review | null;
@@ -160,12 +172,19 @@ export const AssessmentPage = () => {
   const canEditLens = can('A3', 'review');
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { key: locationKey } = useLocation();
+  const urlDiagramId = useMemo(() => {
+    const q = searchParams.get('diagramId');
+    if (!q) return null;
+    const id = Number(q);
+    return Number.isNaN(id) ? null : id;
+  }, [searchParams]);
   const [mainTab, setMainTab] = useState<'reviews' | 'lens'>('reviews');
 
   const [diagrams, setDiagrams] = useState<DiagramItem[]>([]);
-  // URL 的 ?diagramId= 只作為初始值；使用者從下拉改選後以其選擇為準（derive，
-  // 不用 effect 從 searchParams 同步 state）。
-  const [diagramOverride, setDiagramOverride] = useState<number | null>(null);
+  // 目前選定的圖：選單、網址與大腦提示都改這一個值，以最後一次選擇為準。
+  const [selectedDiagramId, setSelectedDiagramId] = useState<number | null>(urlDiagramId);
+  const [handledLocationKey, setHandledLocationKey] = useState(locationKey);
   const [provider, setProvider] = useState('aws');
   const [replaceLatest, setReplaceLatest] = useState(false);
   const [uploadedXml, setUploadedXml] = useState<string | null>(null);
@@ -173,7 +192,11 @@ export const AssessmentPage = () => {
   const [saveDiagram, setSaveDiagram] = useState(false);
   const [saveTitle, setSaveTitle] = useState('');
   const [detectingProvider, setDetectingProvider] = useState(false);
-  const [selectedXml, setSelectedXml] = useState<string | null>(null);
+  // 讀到的圖內容記著屬於哪張圖；與選定的圖不符就是「讀取中」。
+  const [diagramData, setDiagramData] = useState<
+    { id: number; ok: boolean; xml: string | null } | null
+  >(null);
+  const [diagramAttempt, setDiagramAttempt] = useState(0);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [active, setActive] = useState<Review | null>(null);
   const [suggestionsLive, setSuggestionsLive] = useState('');
@@ -189,18 +212,56 @@ export const AssessmentPage = () => {
   const [savingPersist, setSavingPersist] = useState(false);
   const [deletingReviewId, setDeletingReviewId] = useState<number | null>(null);
   const [deletingDiagram, setDeletingDiagram] = useState(false);
-  const optimizeBaselineRef = useRef<{ xml: string; review: Review | null } | null>(
-    null,
-  );
-  // 記錄「歷史評核已載入哪張圖」，loadingList 由此推導；如此 effect body 內不需
-  // 同步 setState（react-hooks/set-state-in-effect）。事件處理可直接設回 null 以
-  // 重新顯示載入中。
-  const [loadedFor, setLoadedFor] = useState<number | null>(null);
+  // 記錄「歷史評核已載入哪張圖」（0 為未選圖）與是否成功，loadingList 由此推導；如此
+  // effect body 內不需同步 setState（react-hooks/set-state-in-effect）。事件處理可直接
+  // 設回 null 以重新顯示載入中。
+  const [reviewsLoad, setReviewsLoad] = useState<{ id: number; ok: boolean } | null>(null);
+  const [reviewsAttempt, setReviewsAttempt] = useState(0);
   const [openingId, setOpeningId] = useState<number | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
   const resultRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const saveDiagramRef = useRef(false);
+  /** 選定的圖的鏡像：較晚到達的回應以它判斷是否仍屬於目前的圖。 */
+  const selectedRef = useRef<number | null>(selectedDiagramId);
+  const reviewRunRef = useRef<ReviewRun | null>(null);
+  const detectSeqRef = useRef(0);
+
+  useEffect(() => {
+    selectedRef.current = selectedDiagramId;
+    if (reviewRunRef.current && reviewRunRef.current.target !== selectedDiagramId) {
+      reviewRunRef.current = null;
+    }
+  }, [selectedDiagramId]);
+
+  /** 換圖的唯一入口：清掉前一張圖的評核、待確認的優化結果與過程（BR4.2、BR4.4）。 */
+  const changeDiagram = (id: number | null) => {
+    if (id === selectedDiagramId) return;
+    setSelectedDiagramId(id);
+    setOptimizeDraft(null);
+    setCollabPreviewXml(null);
+    setCollabLog([]);
+    setCollabScore(null);
+    setCollabStatus(null);
+    setReviews([]);
+    setActive(null);
+    setSuggestionsLive('');
+    setPhase('idle');
+    setError(null);
+    setDetectingProvider(false);
+  };
+
+  // 網址改變時換到網址指定的圖；優化中的導覽作廢，完成後也不補做（BR4.1）。
+  if (locationKey !== handledLocationKey) {
+    setHandledLocationKey(locationKey);
+    if (!collabRunning && urlDiagramId !== null) changeDiagram(urlDiagramId);
+  }
+
+  /** 把目前的內容存成新圖後，改以新圖為選定的圖；畫面上的評核就是它的，不清除。 */
+  const adoptDiagram = (id: number | null) => {
+    selectedRef.current = id;
+    setSelectedDiagramId(id);
+  };
 
   const authHeaders = useMemo(
     () => ({
@@ -223,11 +284,15 @@ export const AssessmentPage = () => {
 
   const fetchReviews = useCallback(
     async (diagramId: number) => {
-      const res = await fetch(
-        apiUrl(`/api/architecture/reviews?diagram_id=${diagramId}`),
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      return res.ok ? res.json() : null;
+      try {
+        const res = await fetch(
+          apiUrl(`/api/architecture/reviews?diagram_id=${diagramId}`),
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        return res.ok ? await res.json() : null;
+      } catch {
+        return null; // 呼叫端以 null 顯示「讀不到這張圖的評核」
+      }
     },
     [token]
   );
@@ -243,47 +308,52 @@ export const AssessmentPage = () => {
   // 事件處理呼叫用：先切到 loading 再抓。
   const loadReviews = useCallback(
     (diagramId: number) => {
-      setLoadedFor(null);
-      return fetchReviews(diagramId)
-        .then((data) => { if (data) setReviews(data); })
-        .finally(() => setLoadedFor(diagramId));
+      if (selectedRef.current !== diagramId) return Promise.resolve();
+      setReviewsLoad(null);
+      return fetchReviews(diagramId).then((data) => {
+        if (selectedRef.current !== diagramId) return;
+        if (data) setReviews(data);
+        setReviewsLoad({ id: diagramId, ok: data !== null });
+      });
     },
     [fetchReviews]
   );
 
   const loadEphemeralReviews = useCallback(() => {
-    setLoadedFor(null);
+    if (selectedRef.current !== null) return Promise.resolve();
+    setReviewsLoad(null);
+    let ok = false;
     return fetchEphemeralReviews()
-      .then((data) => { if (data) setReviews(data); })
-      .finally(() => setLoadedFor(0));
+      .then((data) => {
+        ok = data !== null;
+        if (data && selectedRef.current === null) setReviews(data);
+      })
+      .finally(() => {
+        if (selectedRef.current === null) setReviewsLoad({ id: 0, ok });
+      });
   }, [fetchEphemeralReviews]);
-
-  const urlDiagramId = useMemo(() => {
-    const q = searchParams.get('diagramId');
-    if (!q) return null;
-    const id = Number(q);
-    return Number.isNaN(id) ? null : id;
-  }, [searchParams]);
-  const selectedDiagramId = diagramOverride ?? urlDiagramId;
 
   // U14：大腦掛點只在 K1 view 時掛載；無 K1 時不開連線、同步掛點全部 no-op（nfr-design R-05）。
   // 部署後追加「全站大腦小助手」（2026-11-15）：連線改為全站一條（路由 /assessment 推導 page='assessment'）。
   const brain = useBrainSession();
   const brainEnabled = brain.enabled;
-  const openDiagramForBrain = useCallback((id: number) => setDiagramOverride(id), []);
   const brainSync = useAssessmentTargetSync(brain, {
     selectedDiagramId,
     urlDiagramId,
     diagrams,
     uploadedXml,
     optimizeDraft,
-    openDiagram: openDiagramForBrain,
+    optimizing: collabRunning,
+    openDiagram: changeDiagram,
   });
   const onBrainPageReady = brainSync.onPageReady;
-  const loadingList =
-    selectedDiagramId !== null
-      ? loadedFor !== selectedDiagramId
-      : loadedFor !== 0;
+  const loadingList = reviewsLoad?.id !== (selectedDiagramId ?? 0);
+  const currentDiagram =
+    diagramData && diagramData.id === selectedDiagramId ? diagramData : null;
+  const selectedXml = currentDiagram?.xml ?? null;
+  const diagramFailed = currentDiagram?.ok === false;
+  const reviewsFailed =
+    selectedDiagramId !== null && !loadingList && reviewsLoad?.ok === false;
 
   useEffect(() => {
     let cancelled = false;
@@ -303,23 +373,26 @@ export const AssessmentPage = () => {
 
   useEffect(() => {
     let cancelled = false;
+    let ok = false;
     if (!selectedDiagramId) {
       fetchEphemeralReviews()
         .then((data) => {
+          ok = data !== null;
           if (cancelled) return;
           setReviews(Array.isArray(data) ? data : []);
         })
         .finally(() => {
-          if (!cancelled) setLoadedFor(0);
+          if (!cancelled) setReviewsLoad({ id: 0, ok });
         });
       return () => {
         cancelled = true;
       };
     }
 
-    // loadedFor !== selectedDiagramId 時 loadingList 已為 true，不必同步清 loadedFor
+    // reviewsLoad 不屬於選定的圖時 loadingList 已為 true，不必同步清除
     fetchReviews(selectedDiagramId)
       .then(async (data) => {
+        ok = data !== null;
         if (cancelled || !data) return;
         setReviews(data);
         if (!Array.isArray(data) || data.length === 0) {
@@ -337,6 +410,7 @@ export const AssessmentPage = () => {
           if (cancelled) return;
           if (res.ok) {
             const full = (await res.json()) as Review;
+            if (cancelled) return;
             setActive(full);
             setSuggestionsLive(full.suggestions_text || '');
             setPhase(full.status);
@@ -355,15 +429,18 @@ export const AssessmentPage = () => {
         }
       })
       .finally(() => {
-        if (!cancelled) setLoadedFor(selectedDiagramId);
+        if (!cancelled) setReviewsLoad({ id: selectedDiagramId, ok });
       });
     return () => {
       cancelled = true;
     };
-  }, [selectedDiagramId, fetchReviews, fetchEphemeralReviews, token]);
+  }, [selectedDiagramId, fetchReviews, fetchEphemeralReviews, token, reviewsAttempt]);
 
-  const detectProviderFromXml = async (xml: string) => {
+  /** 只採用最後一次偵測的結果；`stale` 為真代表這份內容已不在畫面上。 */
+  const detectProviderFromXml = async (xml: string, stale: () => boolean = () => false) => {
     if (!xml.trim() || !token) return;
+    const seq = ++detectSeqRef.current;
+    const current = () => seq === detectSeqRef.current && !stale();
     setDetectingProvider(true);
     try {
       const res = await fetch(apiUrl('/api/architecture/reviews/detect-provider'), {
@@ -376,47 +453,47 @@ export const AssessmentPage = () => {
         throw new Error(detail || `偵測雲端失敗（HTTP ${res.status}）`);
       }
       const data = (await res.json()) as { provider?: string };
-      if (data.provider) setProvider(data.provider);
+      if (data.provider && current()) setProvider(data.provider);
     } catch (e) {
-      setError(e instanceof Error ? e.message : '偵測雲端提供者失敗');
+      if (current()) setError(e instanceof Error ? e.message : '偵測雲端提供者失敗');
     } finally {
-      setDetectingProvider(false);
+      if (seq === detectSeqRef.current) setDetectingProvider(false);
     }
   };
 
   useEffect(() => {
     let cancelled = false;
-    if (!selectedDiagramId || !token) {
-      Promise.resolve().then(() => {
-        if (!cancelled) setSelectedXml(null);
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
-    if (uploadedXml) return;
+    if (!selectedDiagramId || !token || uploadedXml) return;
     (async () => {
       try {
         const res = await fetch(apiUrl(`/api/collab/diagrams/${selectedDiagramId}`), {
           headers: { Authorization: `Bearer ${token}` },
         });
-        if (!res.ok) {
-          if (!cancelled) setSelectedXml(null);
-          return;
-        }
-        const data = await res.json();
-        const xml = (data.xml_data as string) || null;
+        const data = res.ok ? await res.json() : null;
         if (cancelled) return;
-        setSelectedXml(xml);
-        if (xml) await detectProviderFromXml(xml);
+        const xml = (data?.xml_data as string) || null;
+        setDiagramData({ id: selectedDiagramId, ok: data !== null, xml });
+        if (xml) await detectProviderFromXml(xml, () => cancelled);
       } catch {
-        if (!cancelled) setSelectedXml(null);
+        if (!cancelled) setDiagramData({ id: selectedDiagramId, ok: false, xml: null });
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [selectedDiagramId, token, uploadedXml]);
+  }, [selectedDiagramId, token, uploadedXml, diagramAttempt]);
+
+  /** 只重讀沒讀到的部分。 */
+  const retryRead = () => {
+    if (diagramFailed) {
+      setDiagramData(null);
+      setDiagramAttempt((n) => n + 1);
+    }
+    if (reviewsFailed) {
+      setReviewsLoad(null);
+      setReviewsAttempt((n) => n + 1);
+    }
+  };
 
   const previewXml =
     optimizeDraft?.newXml ||
@@ -464,7 +541,6 @@ export const AssessmentPage = () => {
     setCollabLog([]);
     setCollabScore(null);
     setCollabStatus(null);
-    optimizeBaselineRef.current = null;
   };
 
   const cancelOptimizeDraft = () => {
@@ -482,9 +558,8 @@ export const AssessmentPage = () => {
     }
   };
 
-  const finalizeOptimizeDraft = (data: Record<string, unknown>) => {
-    const base = optimizeBaselineRef.current;
-    if (!base || typeof data.xml !== 'string' || !data.xml) return;
+  const finalizeOptimizeDraft = (data: Record<string, unknown>, base: OptimizeBaseline) => {
+    if (typeof data.xml !== 'string' || !data.xml) return;
     const dr = (data.draft_review || {}) as Record<string, unknown>;
     const rawFindings =
       (Array.isArray(dr.findings) && dr.findings.length > 0
@@ -507,6 +582,7 @@ export const AssessmentPage = () => {
     draftReview.suggestions_text =
       serverSuggestions || buildDraftSuggestions(base.review, draftReview);
     setOptimizeDraft({
+      diagramId: base.diagramId,
       baselineXml: base.xml,
       newXml: data.xml,
       baselineReview: base.review,
@@ -515,7 +591,7 @@ export const AssessmentPage = () => {
     setCollabPreviewXml(data.xml);
     setActive({
       id: 0,
-      diagram_id: selectedDiagramId,
+      diagram_id: base.diagramId,
       status: 'draft',
       overall_score: draftReview.overall_score,
       findings: draftReview.findings,
@@ -537,10 +613,8 @@ export const AssessmentPage = () => {
   };
 
   const saveOptimizeDraft = async () => {
-    if (!optimizeDraft || !selectedDiagramId) {
-      setError('請先選擇已建檔的架構圖再儲存優化結果');
-      return;
-    }
+    if (!optimizeDraft) return;
+    const { diagramId, newXml } = optimizeDraft;
     setSavingOptimize(true);
     setError(null);
     try {
@@ -549,8 +623,8 @@ export const AssessmentPage = () => {
         method: 'POST',
         headers: authHeaders,
         body: JSON.stringify({
-          diagram_id: selectedDiagramId,
-          xml_data: optimizeDraft.newXml,
+          diagram_id: diagramId,
+          xml_data: newXml,
           provider: dr.provider || provider,
           overall_score: dr.overall_score,
           pillar_scores: dr.pillar_scores,
@@ -571,12 +645,13 @@ export const AssessmentPage = () => {
         throw new Error(detail || `儲存失敗（HTTP ${res.status}）`);
       }
       const saved = (await res.json()) as Review;
-      setSelectedXml(optimizeDraft.newXml);
+      if (selectedRef.current !== diagramId) return; // 已換到別張圖：結果已存回原圖，不動目前畫面
+      setDiagramData({ id: diagramId, ok: true, xml: newXml });
       clearOptimizeDraft();
       setActive(saved);
       setSuggestionsLive(saved.suggestions_text || '');
       setPhase(saved.status);
-      await loadReviews(selectedDiagramId);
+      await loadReviews(diagramId);
     } catch (e) {
       setError(e instanceof Error ? e.message : '儲存優化結果失敗');
     } finally {
@@ -584,7 +659,17 @@ export const AssessmentPage = () => {
     }
   };
 
-  const applySseEvent = (data: Record<string, unknown>) => {
+  /** 開始一次評核；之後換圖或清除上傳都會讓它作廢。 */
+  const startReviewRun = (): ReviewRun => {
+    const run = { target: selectedDiagramId };
+    reviewRunRef.current = run;
+    return run;
+  };
+  const isCurrentRun = (run: ReviewRun) =>
+    reviewRunRef.current === run && selectedRef.current === run.target;
+
+  const applySseEvent = (data: Record<string, unknown>, run: ReviewRun) => {
+    if (!isCurrentRun(run)) return;
     const type = String(data.type || '');
     const maybeAdoptSavedDiagram = (reviewId: number | null) => {
       if (!saveDiagramRef.current) return;
@@ -610,8 +695,9 @@ export const AssessmentPage = () => {
             /* ignore */
           }
         }
-        if (newId != null) {
-          setDiagramOverride(newId);
+        if (newId != null && isCurrentRun(run)) {
+          run.target = newId;
+          adoptDiagram(newId);
           setUploadedXml(null);
           setUploadedFileName(null);
           setSaveDiagram(false);
@@ -678,7 +764,7 @@ export const AssessmentPage = () => {
             }
           : prev
       );
-      if (selectedDiagramId) loadReviews(selectedDiagramId);
+      if (run.target) void loadReviews(run.target);
       else void loadEphemeralReviews();
       requestAnimationFrame(() => {
         resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -687,7 +773,7 @@ export const AssessmentPage = () => {
       setPhase('unsupported');
       setError(String(data.message || '未支援的雲端提供者'));
       saveDiagramRef.current = false;
-      if (selectedDiagramId) loadReviews(selectedDiagramId);
+      if (run.target) void loadReviews(run.target);
     } else if (type === 'error') {
       if (data.code === 'lens_error') {
         // Q6=A / Q5=B: heuristics continue; soft warning; may include heuristic findings
@@ -724,7 +810,7 @@ export const AssessmentPage = () => {
             }
           : prev
       );
-      if (selectedDiagramId) loadReviews(selectedDiagramId);
+      if (run.target) void loadReviews(run.target);
     }
   };
 
@@ -745,12 +831,25 @@ export const AssessmentPage = () => {
     }
   };
 
-  const clearUpload = () => {
+  const resetUpload = () => {
     setUploadedXml(null);
     setUploadedFileName(null);
     setSaveDiagram(false);
     setSaveTitle('');
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  /** 清除上傳後回到選定的圖：畫面上的評核可能屬於上傳的檔案，圖與評核都重新讀取（BR4.5）。 */
+  const clearUpload = () => {
+    resetUpload();
+    if (selectedDiagramId === null) return;
+    reviewRunRef.current = null;
+    setActive(null);
+    setSuggestionsLive('');
+    setPhase('idle');
+    setDiagramData(null);
+    setReviewsLoad(null);
+    setReviewsAttempt((n) => n + 1);
   };
 
   const reviewNeedsPersist =
@@ -794,8 +893,8 @@ export const AssessmentPage = () => {
       };
       const list = await fetchDiagrams();
       if (list) setDiagrams(list);
-      setDiagramOverride(data.diagram_id);
-      clearUpload();
+      adoptDiagram(data.diagram_id);
+      resetUpload();
       if (data.review) {
         setActive(data.review);
         setSuggestionsLive(data.review.suggestions_text || '');
@@ -829,6 +928,7 @@ export const AssessmentPage = () => {
         const detail = await res.text();
         throw new Error(detail || `刪除評核失敗（HTTP ${res.status}）`);
       }
+      if (selectedRef.current !== selectedDiagramId) return; // 已換圖：新圖的評核由換圖時讀取
       if (active?.id === reviewId) {
         setActive(null);
         setSuggestionsLive('');
@@ -866,11 +966,10 @@ export const AssessmentPage = () => {
       }
       // BR97.6 ③：被刪的圖等於作業對象的圖時，同步掛點送保留上兩層、diagramId 為 null 的設定。
       if (selectedDiagramId !== null) brainSync.onDiagramDeleted(selectedDiagramId);
-      setDiagramOverride(null);
-      setActive(null);
-      setSuggestionsLive('');
-      setPhase('idle');
-      setReviews([]);
+      if (selectedRef.current === selectedDiagramId) {
+        selectedRef.current = null;
+        changeDiagram(null);
+      }
       const list = await fetchDiagrams();
       if (list) setDiagrams(list);
       await loadEphemeralReviews();
@@ -909,9 +1008,30 @@ export const AssessmentPage = () => {
   const scoreBelowTarget =
     typeof overallScore === 'number' && overallScore < SCORE_TARGET;
   const needsOptimize = hasHighRisk || scoreBelowTarget;
+  // 「優化」停用的原因：上傳中的檔案、讀不到、讀取中，依此順序只顯示一個。
+  const readFailure = diagramFailed
+    ? '讀不到這張圖'
+    : reviewsFailed
+      ? '讀不到這張圖的評核'
+      : null;
+  const optimizeBlock: { text: string; role?: 'alert' | 'status' } | null = uploadedXml
+    ? canEdit && canEditArch
+      ? { text: '請先把上傳的檔案存成架構圖，再進行優化' }
+      : null
+    : selectedDiagramId === null
+      ? null
+      : readFailure
+        ? { text: readFailure, role: 'alert' }
+        : !currentDiagram || loadingList || detectingProvider
+          ? { text: '正在讀取這張圖', role: 'status' }
+          : null;
+  const switchDescribedBy = collabRunning ? 'assessment-switch-reason' : undefined;
   const canRunWaCollab =
-    Boolean(previewXml) &&
+    Boolean(selectedXml) &&
     Boolean(selectedDiagramId) &&
+    !uploadedXml &&
+    !optimizeBlock &&
+    !deletingDiagram &&
     canEdit &&
     canEditArch &&
     !collabRunning &&
@@ -944,6 +1064,7 @@ export const AssessmentPage = () => {
     setActive(null);
     setPhase('running');
     saveDiagramRef.current = Boolean(uploadedXml && saveDiagram);
+    const run = startReviewRun();
     try {
       const body: Record<string, unknown> = {
         provider,
@@ -968,8 +1089,9 @@ export const AssessmentPage = () => {
         const detail = await readErrorDetail(res);
         throw new Error(detail || `HTTP ${res.status}`);
       }
-      await readSse(res, applySseEvent);
+      await readSse(res, (data) => applySseEvent(data, run));
     } catch (e) {
+      if (!isCurrentRun(run)) return;
       setPhase('error');
       setError(e instanceof Error ? e.message : '發起評核失敗');
       saveDiagramRef.current = false;
@@ -977,17 +1099,19 @@ export const AssessmentPage = () => {
   };
 
   const runWaOptimize = async () => {
-    if (!canRunWaCollab || !previewXml || !selectedDiagramId) return;
+    if (!canRunWaCollab || !selectedXml || !selectedDiagramId) return;
     setError(null);
     setCollabRunning(true);
     setCollabLog([]);
     setCollabPreviewXml(null);
     setCollabScore(null);
     setCollabStatus(null);
-    optimizeBaselineRef.current = {
-      xml: previewXml,
+    const baseline: OptimizeBaseline = {
+      diagramId: selectedDiagramId,
+      xml: selectedXml,
       review: active ? { ...active, findings: active.findings ? [...active.findings] : [] } : null,
     };
+    let finished = false;
     const logLines: string[] = [];
     try {
       const res = await fetch(apiUrl('/api/architecture/generate-wa-collab'), {
@@ -1002,16 +1126,16 @@ export const AssessmentPage = () => {
                 '目標：架構圖不得再含 HIGH_RISK；請呼叫 draw_architecture_diagram 改圖。',
             },
           ],
-          current_xml: previewXml,
+          current_xml: baseline.xml,
           provider,
-          diagram_id: selectedDiagramId,
+          diagram_id: baseline.diagramId,
           persist_review: false,
-          baseline_findings: active?.findings || [],
-          baseline_overall_score: active?.overall_score ?? null,
+          baseline_findings: baseline.review?.findings || [],
+          baseline_overall_score: baseline.review?.overall_score ?? null,
         }),
       });
       if (!res.ok) {
-        const detail = await res.text();
+        const detail = await readErrorDetail(res);
         throw new Error(detail || `HTTP ${res.status}`);
       }
       await readSse(res, (data) => {
@@ -1051,21 +1175,23 @@ export const AssessmentPage = () => {
           );
           setCollabLog([...logLines]);
         } else if (data.type === 'complete') {
+          finished = true;
           setCollabStatus(String(data.status || ''));
           if (typeof data.overall_score === 'number') {
             setCollabScore(data.overall_score);
           }
           if (typeof data.xml === 'string' && data.xml) {
             setCollabPreviewXml(data.xml);
-            finalizeOptimizeDraft(data);
+            finalizeOptimizeDraft(data, baseline);
           }
         } else if (data.type === 'error') {
+          finished = true;
           setError(String(data.content || data.message || '協作失敗'));
         }
       });
+      if (!finished) setError('優化失敗'); // 串流提早結束，沒有結果也沒有錯誤事件
     } catch (e) {
       setError(e instanceof Error ? e.message : '優化失敗');
-      optimizeBaselineRef.current = null;
     } finally {
       setCollabRunning(false);
     }
@@ -1076,20 +1202,23 @@ export const AssessmentPage = () => {
     setError(null);
     setSuggestionsLive('');
     setPhase('suggestions');
+    const run = startReviewRun();
     try {
       const res = await fetch(
         apiUrl(`/api/architecture/reviews/${active.id}/retry-suggestions`),
         { method: 'POST', headers: authHeaders }
       );
       if (!res.ok) throw new Error(await res.text());
-      await readSse(res, applySseEvent);
+      await readSse(res, (data) => applySseEvent(data, run));
     } catch (e) {
+      if (!isCurrentRun(run)) return;
       setPhase('error');
       setError(e instanceof Error ? e.message : '重試建議失敗');
     }
   };
 
   const openReview = async (preview: Review) => {
+    const openedFrom = selectedDiagramId;
     setError(null);
     setOpeningId(preview.id);
     // 先用列表資料立刻顯示，避免「沒反應」
@@ -1105,10 +1234,12 @@ export const AssessmentPage = () => {
       });
       if (!res.ok) {
         const detail = await res.text();
+        if (selectedRef.current !== openedFrom) return;
         setError(detail || `無法開啟評核 #${preview.id}（HTTP ${res.status}）`);
         return;
       }
       const data = (await res.json()) as Review;
+      if (selectedRef.current !== openedFrom) return; // 已換圖：不把前一張圖的評核放回畫面
       setActive(data);
       setSuggestionsLive(data.suggestions_text || '');
       setPhase(data.status);
@@ -1117,6 +1248,7 @@ export const AssessmentPage = () => {
         resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
     } catch (e) {
+      if (selectedRef.current !== openedFrom) return;
       setError(e instanceof Error ? e.message : '開啟評核失敗');
     } finally {
       setOpeningId(null);
@@ -1315,29 +1447,18 @@ export const AssessmentPage = () => {
         ) : (
           <>
         <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm space-y-3">
-          <div className="flex flex-wrap gap-3 items-end">
+          <div data-testid="assessment-controls" className="flex flex-wrap gap-3 items-end">
             <label className="flex flex-col gap-1 text-xs font-semibold text-gray-500">
               架構圖
               <select
-                className="border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold text-gray-800 min-w-[12rem]"
+                className="border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold text-gray-800 min-w-[12rem] disabled:opacity-40"
                 value={selectedDiagramId ?? ''}
+                disabled={collabRunning}
+                aria-describedby={switchDescribedBy}
                 onChange={(e) => {
-                  const id = e.target.value ? Number(e.target.value) : null;
-                  if (optimizeDraft) {
-                    cancelOptimizeDraft();
-                  } else {
-                    setCollabLog([]);
-                    setCollabPreviewXml(null);
-                    setCollabScore(null);
-                    setCollabStatus(null);
-                  }
                   brainSync.markOrigin('user');
-                  setDiagramOverride(id);
-                  setUploadedXml(null);
-                  setUploadedFileName(null);
-                  setSaveDiagram(false);
-                  setSaveTitle('');
-                  if (fileInputRef.current) fileInputRef.current.value = '';
+                  changeDiagram(e.target.value ? Number(e.target.value) : null);
+                  resetUpload();
                 }}
               >
                 <option value="">— 選擇 —</option>
@@ -1354,9 +1475,15 @@ export const AssessmentPage = () => {
                 ))}
               </select>
             </label>
+            {collabRunning && (
+              <p id="assessment-switch-reason" className="pb-2 text-xs text-gray-600">
+                {OPTIMIZING_REASON}
+              </p>
+            )}
             {canDeleteSelectedDiagram && (
               <button
                 type="button"
+                aria-describedby={switchDescribedBy}
                 onClick={() => void deleteSelectedDiagram()}
                 disabled={deletingDiagram || reviewInProgress || collabRunning}
                 className="px-3 py-2 rounded-xl text-sm font-bold text-red-700 bg-red-50 border border-red-100 disabled:opacity-40"
@@ -1372,7 +1499,9 @@ export const AssessmentPage = () => {
                   ref={fileInputRef}
                   type="file"
                   accept=".drawio,.xml,application/xml,text/xml"
-                  className="block w-full max-w-[14rem] text-sm text-gray-700 file:mr-2 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-gray-100 file:text-xs file:font-bold file:text-gray-700 hover:file:bg-gray-200"
+                  disabled={collabRunning}
+                  aria-describedby={switchDescribedBy}
+                  className="block w-full max-w-[14rem] disabled:opacity-40 text-sm text-gray-700 file:mr-2 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-gray-100 file:text-xs file:font-bold file:text-gray-700 hover:file:bg-gray-200"
                   onChange={(e) => {
                     void handleUploadFile(e.target.files?.[0] ?? null);
                   }}
@@ -1380,7 +1509,9 @@ export const AssessmentPage = () => {
                 {uploadedXml && (
                   <button
                     type="button"
+                    data-testid="assessment-clear-upload"
                     onClick={clearUpload}
+                    disabled={collabRunning}
                     className="text-xs font-semibold text-gray-500 hover:text-red-600 whitespace-nowrap"
                   >
                     清除
@@ -1421,10 +1552,34 @@ export const AssessmentPage = () => {
               disabled={!canRunWaCollab}
               onClick={() => void runWaOptimize()}
               className="px-4 py-2 rounded-xl bg-indigo-50 text-indigo-800 text-sm font-bold border border-indigo-100 disabled:opacity-40"
-              title={waCollabDisabledReason}
+              title={optimizeBlock?.text ?? waCollabDisabledReason}
+              aria-describedby={optimizeBlock ? 'assessment-optimize-reason' : undefined}
             >
               {collabRunning ? '優化中…' : '優化'}
             </button>
+            {optimizeBlock && (
+              <p
+                key={optimizeBlock.role ?? 'note'}
+                id="assessment-optimize-reason"
+                data-testid="assessment-optimize-reason"
+                role={optimizeBlock.role}
+                className={`pb-2 text-xs ${
+                  optimizeBlock.role === 'alert' ? 'text-red-700' : 'text-gray-600'
+                }`}
+              >
+                {optimizeBlock.text}
+              </p>
+            )}
+            {optimizeBlock?.role === 'alert' && (
+              <button
+                type="button"
+                data-testid="assessment-retry-button"
+                onClick={retryRead}
+                className="px-3 py-2 rounded-xl text-sm font-bold text-gray-700 bg-white border border-gray-200"
+              >
+                重試
+              </button>
+            )}
           </div>
           {(collabLog.length > 0 || (collabPreviewXml && !optimizeDraft)) && (
             <div className="border border-indigo-100 rounded-2xl bg-indigo-50/40 p-4 space-y-3">
@@ -1547,7 +1702,10 @@ export const AssessmentPage = () => {
             </p>
           )}
           {error && (
-            <p className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+            <p
+              data-testid="assessment-error"
+              className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2"
+            >
               {error}
             </p>
           )}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import type { TargetSync } from '../../brain/useWorkspaceTargetSync';
 import { useBrainSession } from '../../brain/brainSession';
 import { TARGET_NONE, targetLabel } from '../../brain/brainProtocol';
@@ -11,6 +11,7 @@ import { TARGET_NONE, targetLabel } from '../../brain/brainProtocol';
  */
 export const SyncNotice: React.FC<{ sync: TargetSync }> = ({ sync }) => {
   const conn = useBrainSession();
+  const reasonId = useId();
   const { notice } = sync;
   const label = conn.target ? targetLabel(conn.target) : TARGET_NONE;
 
@@ -34,14 +35,19 @@ export const SyncNotice: React.FC<{ sync: TargetSync }> = ({ sync }) => {
     <div data-testid="brain-sync-notice" className="flex flex-wrap items-center gap-3 bg-amber-50 border-b border-amber-100 px-4 py-2 text-sm text-amber-800">
       <span className="break-all">{text}</span>
       {canOpen && (
-        <button
-          type="button"
-          data-testid="brain-sync-open-diagram"
-          onClick={sync.openNoticeDiagram}
-          className="font-semibold text-brand-700 hover:underline"
-        >
-          開啟這張圖
-        </button>
+        <>
+          <button
+            type="button"
+            data-testid="brain-sync-open-diagram"
+            onClick={sync.openNoticeDiagram}
+            disabled={sync.openBlockedReason !== null}
+            aria-describedby={sync.openBlockedReason !== null ? reasonId : undefined}
+            className="font-semibold text-brand-700 hover:underline disabled:opacity-40 disabled:no-underline"
+          >
+            開啟這張圖
+          </button>
+          {sync.openBlockedReason !== null && <span id={reasonId}>{sync.openBlockedReason}</span>}
+        </>
       )}
     </div>
   );

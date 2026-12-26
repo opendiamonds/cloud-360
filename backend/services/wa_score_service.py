@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
+from services.error_labels import current_error_label
 from services.lens_service import resolve_active_lens
 from services.wa_lens_engine import (
     LENS_ID,
@@ -59,7 +60,7 @@ async def score_xml(
         hf["source"] = "heuristic"
 
     lens = resolve_active_lens(db, provider)
-    lens_error: Optional[str] = None
+    lens_note: Optional[str] = None
     try:
         answers = await asyncio.wait_for(
             answer_lens_with_agent(summary, lens),
@@ -69,9 +70,9 @@ async def score_xml(
         for qid, ids in heur.items():
             if qid not in answers or not answers[qid]:
                 answers[qid] = ids
-    except Exception as le:
-        logger.warning("lens agent unavailable in score_xml: %s", le)
-        lens_error = str(le)[:500]
+    except Exception:
+        logger.warning("lens agent unavailable in score_xml error=%s", current_error_label())
+        lens_note = "agent_fallback_heuristic"
         answers = heuristic_answers_from_diagram(xml, lens)
 
     lens_block = score_answers(lens, answers)
@@ -97,7 +98,7 @@ async def score_xml(
         "provider": provider,
         "rule_pack_version": f"{result.rule_pack_version}+{LENS_ID}",
         "source_of_truth": "offline_lens",
-        "lens_note": f"agent_fallback_heuristic:{lens_error}" if lens_error else None,
+        "lens_note": lens_note,
         "high_risk_count": high_risk_count,
         "passed": high_risk_count == 0 and score_ok,
         "score_at_or_above_target": score_ok,

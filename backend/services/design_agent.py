@@ -1,13 +1,13 @@
 from __future__ import annotations
 import logging
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
+from contextlib import aclosing
 from pathlib import Path
 from typing import Any, Annotated, TypedDict
 
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.prebuilt import ToolNode
 
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, SystemMessage, ToolMessage
@@ -15,7 +15,9 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langchain_anthropic import ChatAnthropic
 
+from services.design_conversation import DesignContext, RunOutcome, design_conversations
 from services.diagram_builder import build_compound_diagram_xml, build_mxgraph_xml
+from services.error_labels import current_error_label
 from services.langgraph_runtime import chat_model
 from services.progress_channel import ProgressChannel, ProgressEvent, RequestKey
 from services.llm_limits import truncate_text_for_llm, agent_sdk_env
@@ -27,6 +29,8 @@ from services.llm_provider import (
 )
 
 logger = logging.getLogger(__name__)
+#: 設計對話的事件；只記編號、數字、狀態與錯誤類別。
+conversation_logger = logging.getLogger("cloud360.design_conversation")
 
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "cloud_architecture_system_prompt.md"
 
@@ -47,8 +51,19 @@ def load_system_prompt() -> str:
         raise FileNotFoundError(f"找不到 system prompt：{PROMPT_PATH}")
     return PROMPT_PATH.read_text(encoding="utf-8").strip()
 
-def build_system_prompt(current_xml: str | None = None) -> str:
+def build_system_prompt(
+    current_xml: str | None = None, earlier_utterances: Sequence[str] = ()
+) -> str:
+    """組成系統指示：先前的要求、目前的圖；這次的要求另放在使用者訊息（BR3.3）。"""
     prompt = load_system_prompt()
+    if earlier_utterances:
+        lines = "\n".join(f"{n}. {text}" for n, text in enumerate(earlier_utterances, 1))
+        prompt += (
+            "\n\n【使用者先前對這張圖的要求】\n"
+            "以下由舊到新，都已經處理過，僅供了解前因後果，不要重做；"
+            "與這次的要求或目前的圖衝突時，以這次的要求與目前的圖為準。\n"
+            f"{lines}\n"
+        )
     if current_xml:
         xml_block = truncate_text_for_llm(current_xml, label="架構 XML")
         prompt += (
@@ -151,12 +166,11 @@ async def draw_architecture_diagram(
         await ProgressChannel.publish(request_key, ProgressEvent("xml", xml_data))
         return "架構圖已成功產生並送往畫布。請用簡短繁中告知使用者參考右側畫面。"
     except Exception:
-        # 例外原文的**唯一**出口是這一行 log。回傳值會進入 LLM 的 context，而
-        # LLM 的輸出直送使用者——那不是一道邊界，是「使用者可能看到，取決於
-        # 模型當下的判斷」。故回傳固定字串（BR3.1／SEC-2／AC13.1.3）。
-        # 同一個 except 區塊的 publish 早已是固定字串，這是消除同區塊內的不
-        # 一致，不是新增限制。
-        logger.exception("draw_architecture_diagram 失敗")
+        # 例外原文不寫進日誌，只記錯誤類別：它可能含有圖的內容。回傳值會進入
+        # LLM 的 context，而 LLM 的輸出直送使用者——那不是一道邊界，是「使用者
+        # 可能看到，取決於模型當下的判斷」。故回傳固定字串（BR3.1／SEC-2／
+        # AC13.1.3）。
+        logger.error("draw_architecture_diagram 失敗 error=%s", current_error_label())
         await ProgressChannel.publish(
             request_key, ProgressEvent("error", "產圖發生錯誤")
         )
@@ -200,7 +214,6 @@ def build_graph() -> StateGraph:
         non_system_msgs = [m for m in msgs if not isinstance(m, SystemMessage)]
         
         # Anthropic API requires at most one system message at the top of the conversation.
-        # When using memory checkpoints across turns, use the latest system prompt.
         if system_msgs:
             formatted_msgs = [system_msgs[-1]] + non_system_msgs
         else:
@@ -258,40 +271,100 @@ async def _drain_progress(request_key: RequestKey) -> AsyncIterator[dict[str, st
     async for event in ProgressChannel.drain(request_key):
         yield event.as_dict()
 
-# Shared memory saver for the POC
-memory = MemorySaver()
+
+def _read_earlier_utterances(context: DesignContext) -> list[str]:
+    """取出本人對大腦說過、關於這個對象的話；讀取失敗時視為沒有（NFR7.6）。"""
+    if not context.include_utterances:
+        return []
+    try:
+        return design_conversations.read(context.user_id, context.target)
+    except Exception:
+        conversation_logger.warning(
+            "design_conversation_error action=read error=%s", current_error_label()
+        )
+        return []
+
+
+def _save_utterance(context: DesignContext, messages: list[dict[str, str]]) -> bool:
+    """保存這次的使用者原話；失敗時略過，不影響已經產出的圖（NFR7.6）。"""
+    try:
+        return design_conversations.append(
+            context.user_id, context.target, messages[-1].get("content", "")
+        )
+    except Exception:
+        conversation_logger.warning(
+            "design_conversation_error action=write error=%s", current_error_label()
+        )
+        return False
+
 
 async def run_design_agent(
     messages: list[dict[str, str]],
     current_xml: str | None = None,
-    thread_id: str = "default-thread",
     *,
     request_key: RequestKey,
+    design_context: DesignContext,
 ) -> AsyncIterator[dict[str, str]]:
     """執行 Design Agent，逐則 yield SSE 事件 `{type, content}`。
 
-    `request_key` 是**必填關鍵字參數**，刻意沒有預設值：它是進度事件的隔離鍵，
-    有預設值就等於多一條「忘了傳也能跑」的路，而那條路的症狀是全部 progress／
-    xml 走 BR3.2 被記 log 丟棄——畫面上看起來只是沒有進度訊息，不會有錯誤。
-    缺它現在是 TypeError，在入口端就會炸（fail fast）。
-
-    它與 `thread_id` **並存且語意分離**，兩者不可互相替代：
-      - `thread_id` 是 LangGraph checkpointer 的對話記憶分區，現狀是 per-user
-        （`f"user-{id}-design"`）。改成 per-request 等於關掉對話記憶。
-      - `request_key` 是進度通道的隔離鍵，必須 per-request。
-
-    通道的 `open`／`close` 由**入口端**的 `try/finally` 擁有，不在本函式
-    （BR2.1／BR2.3）——本函式只負責把鍵傳下去並讀取。
+    兩個必填關鍵字參數，刻意沒有預設值，缺少時立即失敗：
+      - `design_context`：這次產圖屬於誰、哪一張圖、從哪個入口來。本函式不保留
+        任何跨請求的狀態；前文只有附上的對話，以及同一人、同一對象對大腦說過
+        的話（BR2.1）。大腦入口只取最後一則使用者訊息作為這次的要求，成功時
+        保存那一則原話（BR3.2）。
+      - `request_key`：進度通道的隔離鍵，必須 per-request。通道的 `open`／
+        `close` 由**入口端**的 `try/finally` 擁有，本函式只把鍵傳下去並讀取。
     """
-    configure_provider_env()
-    if not llm_auth_ready():
-        yield {"type": "error", "content": auth_error_message()}
-        return
+    if not isinstance(design_context, DesignContext):
+        raise TypeError("產圖必須指明使用者與對象")
+    if design_context.entry == "brain":
+        messages = [m for m in messages if m.get("role") == "user"][-1:]
 
-    system_prompt = build_system_prompt(current_xml)
+    earlier: list[str] = []
+    outcome = RunOutcome()
+    saved = False
+    try:
+        configure_provider_env()
+        if not llm_auth_ready():
+            event = {"type": "error", "content": auth_error_message()}
+            outcome.observe(event)
+            yield event
+            return
+        earlier = _read_earlier_utterances(design_context)
+        events = _stream_design(messages, current_xml, earlier, request_key, outcome)
+        async with aclosing(events):
+            async for event in events:
+                outcome.observe(event)
+                yield event
+        outcome.finish()
+        if design_context.entry == "brain" and messages and outcome.succeeded:
+            saved = _save_utterance(design_context, messages)
+    finally:
+        # 中斷時也會到這裡，記為一次失敗（NFR5.2）。
+        diagram_id = design_context.target.diagram_id
+        conversation_logger.info(
+            "design_run entry=%s user_id=%s diagram_id=%s success=%s included=%d saved=%s",
+            design_context.entry,
+            design_context.user_id,
+            "-" if diagram_id is None else diagram_id,
+            str(outcome.succeeded).lower(),
+            len(earlier),
+            str(saved).lower(),
+        )
+
+
+async def _stream_design(
+    messages: list[dict[str, str]],
+    current_xml: str | None,
+    earlier_utterances: Sequence[str],
+    request_key: RequestKey,
+    outcome: RunOutcome,
+) -> AsyncIterator[dict[str, str]]:
+    """呼叫 AI 與產圖工具，把過程轉成事件；工具參數不合格時記到 `outcome`。"""
+    system_prompt = build_system_prompt(current_xml, earlier_utterances)
     user_prompt = format_user_prompt(messages)
-    
-    graph = build_graph().compile(checkpointer=memory)
+
+    graph = build_graph().compile()
 
     initial_state = {
         "messages": [
@@ -299,18 +372,18 @@ async def run_design_agent(
             HumanMessage(content=user_prompt)
         ]
     }
-    
-    # 兩個鍵並存於同一個 config：thread_id 給 checkpointer，request_key 給進度
-    # 通道。工具以注入的 RunnableConfig 讀後者（見 _request_key_from_config）。
-    config = {
-        "configurable": {
-            "thread_id": thread_id,
-            REQUEST_KEY_CONFIG_FIELD: request_key,
-        }
-    }
 
+    # 工具以注入的 RunnableConfig 讀這個鍵（見 _request_key_from_config）。
+    config = {"configurable": {REQUEST_KEY_CONFIG_FIELD: request_key}}
+
+    seen = len(initial_state["messages"])
     try:
         async for event in graph.astream(initial_state, config=config, stream_mode="values"):
+            new_messages = event["messages"][seen:]
+            seen = len(event["messages"])
+            if any(isinstance(m, ToolMessage) and m.status == "error" for m in new_messages):
+                outcome.tool_rejected()
+
             # yield any queued events from the tools
             async for q_event in _drain_progress(request_key):
                 yield q_event
@@ -335,15 +408,10 @@ async def run_design_agent(
             yield q_event
 
     except Exception:
-        # 例外原文的**唯一**出口是這一行 log。這一則 yield 直送 SSE 給使用者，
-        # 所以它必須是固定字串（BR3.1／SEC-2／AC13.1.3）。原本這裡把例外物件
-        # 插進 f-string——它是把內部例外原文送到使用者眼前的那一行，而 BR1.2
-        # 新增的 DuplicateChannelKey 若由此經過，會讓修法自己在它宣稱要封的那
-        # 個面上開一個新口。（舊字串刻意不逐字寫在這裡：契約測試以形狀級 grep
-        # 斷言那些插值樣式零命中。）
-        logger.exception("Design Agent 執行失敗")
+        # 例外原文不寫進日誌也不送往畫面：日誌只記錯誤類別，這一則 yield 直送
+        # SSE 給使用者，必須是固定字串（BR3.1／SEC-2／AC13.1.3）。
+        logger.error("Design Agent 執行失敗 error=%s", current_error_label())
         yield {"type": "error", "content": "發生未預期錯誤，請稍後再試。"}
-    # 注意：這裡**沒有** finally。通道的清除由入口端的 try/finally 擁有
-    # （BR2.1），本函式不得代為 close——原本這裡把那個模組層全域設回 None，
+    # 注意：通道的清除由入口端的 try/finally 擁有（BR2.1），本檔不得代為 close——原本這裡把那個模組層全域設回 None，
     # 既非清除也非隔離（它沒有 per-key 可刪），而且正是它讓另一個還在跑的
     # 請求的 drain 崩潰（對 None 呼叫 get_nowait 拋 AttributeError）。

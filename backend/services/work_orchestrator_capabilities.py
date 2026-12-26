@@ -15,7 +15,7 @@ work_orchestrator_capabilities.py — `U12 work-orchestrator` 對既有能力的
 | 能力 | 請求 | 出處 |
 |---|---|---|
 | 讀圖 | `GET /api/collab/diagrams/{id}` → `title`、`xml_data`、`updated_at` | `collab_router.get_diagram` |
-| A1 產圖 | `POST /api/architecture/generate`（`messages`、`current_xml`），SSE | `agent_router.chat_and_generate` |
+| A1 產圖 | `POST /api/architecture/generate`（`messages`、`current_xml`、`diagram_id`、`origin=brain`），SSE | `agent_router.chat_and_generate` |
 | 存圖 | `PUT /api/collab/diagrams/{id}`（`xml_data`、`title`、`finalize`） | `collab_router.update_diagram` |
 | 建草稿 | `POST /api/collab/diagrams`（`xml_data`、`title`、`system_id`、`as_draft=true`；261116-brain-create-diagram） | `collab_router.create_diagram` |
 | A3 檢視 | `POST /api/architecture/reviews`（`diagram_id`、`save_diagram=false`），SSE | `review_router.create_review` |
@@ -364,7 +364,7 @@ class CapabilityClient:
             raise CapabilityError(KIND_TRANSPORT, error_class="InvalidJSON") from None
 
     async def generate_architecture(
-        self, request_text: str, current_xml: Optional[str]
+        self, request_text: str, current_xml: Optional[str], *, diagram_id: int
     ) -> A1Result:
         response = await self._request(
             "POST",
@@ -372,6 +372,8 @@ class CapabilityClient:
             json={
                 "messages": [{"role": "user", "content": request_text}],
                 "current_xml": current_xml,
+                "diagram_id": int(diagram_id),
+                "origin": "brain",
             },
         )
         return judge_a1(parse_sse(response.text))
