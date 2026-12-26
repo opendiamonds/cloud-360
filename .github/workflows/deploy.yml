@@ -156,6 +156,8 @@ jobs:
           REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
           MEMORY_DB_PASSWORD: ${{ secrets.MEMORY_DB_PASSWORD }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           set -euo pipefail
           missing=""
@@ -164,6 +166,8 @@ jobs:
           [ -n "${REDIS_PASSWORD}" ] || missing="${missing} REDIS_PASSWORD"
           [ -n "${MEMORY_DB_PASSWORD}" ] || missing="${missing} MEMORY_DB_PASSWORD"
           [ -n "${OPENROUTER_API_KEY}" ] || missing="${missing} OPENROUTER_API_KEY"
+          [ -n "${SUPABASE_URL}" ] || missing="${missing} SUPABASE_URL"
+          [ -n "${SUPABASE_SERVICE_ROLE_KEY}" ] || missing="${missing} SUPABASE_SERVICE_ROLE_KEY"
           if [ -n "${missing}" ]; then
             echo "::error::Missing required repository secret(s):${missing}" >&2
             echo "JWT_SECRET signs every login token. Without it auth.py uses the" >&2
@@ -176,6 +180,8 @@ jobs:
             echo "OPENROUTER_API_KEY: without it the brain entry page (U13) fails" >&2
             echo "every turn with INTERNAL_ERROR. It is checked here only, not in" >&2
             echo "deploy/render-env.sh, so the rollback job can still render." >&2
+            echo "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for" >&2
+            echo "mailbox verification, Google sign-in and TOTP." >&2
             echo "Generate one with: openssl rand -hex 32" >&2
             exit 1
           fi
@@ -198,6 +204,9 @@ jobs:
           MEMORY_DB_PASSWORD: ${{ secrets.MEMORY_DB_PASSWORD }}
           CLOUD360_BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.CLOUD360_BOOTSTRAP_ADMIN_PASSWORD }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           N8N_WEBHOOK_URL: ${{ secrets.N8N_WEBHOOK_URL }}
           N8N_USER: ${{ secrets.N8N_USER }}
           N8N_PASSWORD: ${{ secrets.N8N_PASSWORD }}
@@ -899,6 +908,9 @@ jobs:
           MEMORY_DB_PASSWORD: ${{ secrets.MEMORY_DB_PASSWORD }}
           CLOUD360_BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.CLOUD360_BOOTSTRAP_ADMIN_PASSWORD }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           N8N_WEBHOOK_URL: ${{ secrets.N8N_WEBHOOK_URL }}
           N8N_USER: ${{ secrets.N8N_USER }}
           N8N_PASSWORD: ${{ secrets.N8N_PASSWORD }}

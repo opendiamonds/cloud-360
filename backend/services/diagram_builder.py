@@ -21,6 +21,8 @@ from typing import Any
 
 import httpx
 
+from services.error_labels import current_error_label
+
 logger = logging.getLogger(__name__)
 
 # 進度回呼：用於 SSE progress（例如「正在取得 EC2 圖示」）
@@ -1928,9 +1930,8 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
             )
             if response.status_code != 200:
                 logger.warning(
-                    "n8n 取得 %s 圖示（供應商：%s）回應 HTTP %s，改用灰底佔位圖",
-                    service_name,
-                    provider,
+                    "n8n 取得圖示（供應商：%s）回應 HTTP %s，改用灰底佔位圖",
+                    log_provider,
                     response.status_code,
                 )
                 return fallback_svg
@@ -1973,10 +1974,14 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
                                 _ICON_CACHE[cache_key] = svg
                             return svg
 
-            except Exception as e:
-                logger.warning("解析 n8n 回應失敗: %s", e)
-    except Exception as e:
-        logger.warning("向 n8n 取得 %s 圖示（供應商：%s）失敗: %s", service_name, provider, e)
+            except Exception:
+                logger.warning(
+                    "解析 n8n 回應失敗（供應商：%s） error=%s", log_provider, current_error_label()
+                )
+    except Exception:
+        logger.warning(
+            "向 n8n 取得圖示失敗（供應商：%s） error=%s", log_provider, current_error_label()
+        )
 
     return fallback_svg
 

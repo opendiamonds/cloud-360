@@ -50,7 +50,8 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
         expire = datetime.now(timezone.utc) + expires_delta
     else:
         expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    to_encode.update({"exp": expire})
+    now = datetime.now(timezone.utc)
+    to_encode.update({"exp": expire, "iat": int(now.timestamp())})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
 
@@ -66,7 +67,29 @@ def get_user_from_token(token: str, db: Session, *, record: bool = True) -> User
         username: str = payload.get("sub")
         if username is None:
             raise credentials_exception
+        issued = payload.get("iat")
+        if issued is None:
+            raise credentials_exception
     except jwt.PyJWTError:
+        raise credentials_exception
+
+    from models import AuthSetting
+
+    setting = db.query(AuthSetting).filter(AuthSetting.id == 1).first()
+    if setting is None or int(issued) < int(setting.min_acceptable_iat):
+        if record:
+            from models import AuthAuditEvent
+
+            db.add(
+                AuthAuditEvent(
+                    action="session_rejected",
+                    detail="iat_before_cutover_or_missing_setting",
+                )
+            )
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
         raise credentials_exception
 
     user = db.query(User).filter(User.username == username).first()

@@ -20,7 +20,14 @@ export function isCanvasDirty(saveStatus: DiagramSaveStatus, xml: string): boole
   );
 }
 
-/** 評核頁：已上傳但尚未存成圖的 `.drawio`，或尚未存回的優化草稿。 */
-export function hasUnsavedAssessmentWork(uploadedXml: string | null, optimizeDraft: unknown): boolean {
-  return uploadedXml !== null || optimizeDraft !== null;
+/** 評核頁優化中，換圖類操作停用的說明（選圖、上傳、刪除與大腦提示共用）。 */
+export const OPTIMIZING_REASON = '優化中，完成後即可切換';
+
+/** 評核頁：已上傳但尚未存成圖的 `.drawio`、尚未存回的優化草稿，或優化正在進行。 */
+export function hasUnsavedAssessmentWork(
+  uploadedXml: string | null,
+  optimizeDraft: unknown,
+  optimizing: boolean,
+): boolean {
+  return uploadedXml !== null || optimizeDraft !== null || optimizing;
 }

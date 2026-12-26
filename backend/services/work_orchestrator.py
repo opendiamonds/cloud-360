@@ -761,7 +761,9 @@ class WorkOrchestrator:
                     },
                 )
                 result = await client.generate_architecture(
-                    item.get("requestText") or "", diagram.get("xml_data")
+                    item.get("requestText") or "",
+                    diagram.get("xml_data"),
+                    diagram_id=diagram_id,
                 )
                 if result.message_text.strip():
                     # BR58.3：A1 的說明文字在回應結束後一次轉送。

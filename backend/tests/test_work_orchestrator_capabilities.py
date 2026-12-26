@@ -8,6 +8,7 @@
 import tests.helpers  # noqa: F401  必須最先匯入：處理 sys.path 與 psycopg stub
 
 import asyncio
+import json
 import logging
 import unittest
 import uuid
@@ -35,7 +36,16 @@ def run(coro):
 
 class A1JudgementTest(unittest.TestCase):
     def test_a1_with_xml_takes_the_last_xml_and_joins_messages(self):
-        """① 有 xml → 取最後一份；message 依序串接（`BR58.3`）。"""
+        """① 有 xml → 取最後一份；message 依序串接（`BR58.3`）。
+
+        @purpose 大腦的產圖請求帶上圖的編號與 brain 入口，並以最後一份圖為結果（US3.6 BR1.1）
+        @given 替身端點依序回兩段說明與兩份圖
+        @step 對圖 12 產圖 | 請求含 diagram_id=12、origin=brain
+        @step 判定結果 | 取最後一份圖，說明依序串接
+        @pass 請求內容與結果都相符
+        @api POST /api/architecture/generate -> 200 | 大腦產圖
+        @story US3.6 AC3.6.4
+        """
 
         async def scenario():
             app = CostListApp()
@@ -47,9 +57,24 @@ class A1JudgementTest(unittest.TestCase):
                 {"type": "xml", "content": "<new/>"},
             ]
             async with CapabilityClient(app, "tok") as client:
-                return await client.generate_architecture("需求", "<cur/>")
+                return await client.generate_architecture("需求", "<cur/>", diagram_id=12), app
 
-        result = run(scenario())
+        result, app = run(scenario())
+        # 產圖請求指明是哪一張圖、來自大腦（BR1.1）。
+        self.assertEqual(
+            [(key, json.loads(body)) for key, body in app.bodies],
+            [
+                (
+                    "POST /api/architecture/generate",
+                    {
+                        "messages": [{"role": "user", "content": "需求"}],
+                        "current_xml": "<cur/>",
+                        "diagram_id": 12,
+                        "origin": "brain",
+                    },
+                )
+            ],
+        )
         self.assertIsNone(result.failure)
         self.assertEqual(result.xml, "<new/>")
         self.assertEqual(result.message_text, "第一段\n第二段")
@@ -257,7 +282,7 @@ class BufferedBodyTest(unittest.TestCase):
 
         async def scenario():
             async with CapabilityClient(chunked_app, "tok") as client:
-                return await client.generate_architecture("x", None)
+                return await client.generate_architecture("x", None, diagram_id=12)
 
         result = run(scenario())
         self.assertEqual((result.xml, result.message_text, result.failure), ("<final/>", "說明", None))

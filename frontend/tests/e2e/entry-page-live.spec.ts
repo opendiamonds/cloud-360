@@ -12,6 +12,7 @@ const BRAIN_WS = /\/api\/brain\/ws$/;
 
 async function login(page: Page) {
   await page.goto('/');
+  await page.getByTestId('login-legacy-toggle').click();
   await page.getByPlaceholder('請輸入您的帳號').fill(ADMIN.username);
   await page.getByPlaceholder('請輸入密碼').fill(ADMIN.password);
   await page.getByRole('button', { name: '登入系統' }).click();

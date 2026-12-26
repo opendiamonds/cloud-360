@@ -89,6 +89,8 @@ export interface SyncMirror {
   urlDiagramId: number | null;
   diagrams: readonly OwnedDiagram[];
   unsaved: boolean;
+  /** 目前不能換圖的原因；`null` 代表可以換。 */
+  openBlockedReason: string | null;
   /** 本頁「選定的圖為 null 而內容未存檔」的情形（BR97.6 ④）：工作區＝新建空白畫布；評核頁＝未存檔上傳。 */
   unsavedCanvas: boolean;
   openDiagram: (id: number) => void;
@@ -105,6 +107,8 @@ export interface TargetSync {
   onDiagramDeleted: (id: number) => void;
   /** SyncNotice 的「開啟這張圖」：有未儲存內容時先以既有形狀 window.confirm 確認。 */
   openNoticeDiagram: () => void;
+  /** 「開啟這張圖」停用的原因；`null` 代表可用。 */
+  openBlockedReason: string | null;
   notice: SyncNoticeState | null;
   /** 由 render 推導（不另存 state）：目前的圖是別人分享的（BR97.6 ②）。 */
   sharedDiagram: boolean;
@@ -309,6 +313,7 @@ export function useTargetSyncCore(conn: BrainConnection, mirror: SyncMirror): Ta
     const current = notice;
     if (!current || current.kind === 'list-failed' || current.diagramId === null) return;
     const m = mirrorRef.current;
+    if (m.openBlockedReason !== null) return;
     if (m.unsaved && !window.confirm('有未儲存的變更，確定要開啟另一張圖？')) return;
     openedByRef.current = 'brain';
     m.openDiagram(current.diagramId);
@@ -328,6 +333,7 @@ export function useTargetSyncCore(conn: BrainConnection, mirror: SyncMirror): Ta
     markOrigin,
     onDiagramDeleted,
     openNoticeDiagram,
+    openBlockedReason: mirror.openBlockedReason,
     notice,
     sharedDiagram: conn.status === 'ready' && currentIsShared,
     unsavedCanvas: conn.status === 'ready' && aligned && mirror.unsavedCanvas && targetHasLevel,
@@ -349,6 +355,7 @@ export function useWorkspaceTargetSync(conn: BrainConnection, input: WorkspaceSy
     diagrams: input.diagrams,
     // 判定只有一份（security-design §六之三）：與 handleCanvasExit 同一個 isCanvasDirty。
     unsaved: isCanvasDirty(input.saveStatus, input.xml),
+    openBlockedReason: null,
     unsavedCanvas: input.currentDiagramId === null,
     openDiagram: input.openDiagram,
   });

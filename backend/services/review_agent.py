@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, TypedDict
 
+from services.error_labels import current_error_label
 from services.llm_provider import (
     auth_error_message,
     configure_provider_env,
@@ -201,5 +202,5 @@ async def run_review_agent(
     except RuntimeError:
         raise
     except Exception:
-        logger.exception("ReviewAgent runtime failure")
+        logger.error("ReviewAgent runtime failure error=%s", current_error_label())
         raise

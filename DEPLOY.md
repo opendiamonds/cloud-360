@@ -88,6 +88,12 @@
 | `AWS_DEFAULT_REGION` | `us-east-1` | Price List／Bulk 端點區域 |
 | `COST_PRICING_USE_SDK` | `0`／`auto` | `0`＝偏公開 Bulk；有 IAM 憑證時可 `auto`／`1`（agent 查價，見 ADR-0018） |
 | `GCP_BILLING_API_KEY` | 選填（C1） | **有 GCP 圖要真實估價時必填**（Cloud Billing Catalog）；勿 commit |
+| `SUPABASE_URL` | 本機可空（走 stub） | 託管身分專案網址；非 local 缺值後端拒絕啟動 |
+| `SUPABASE_SERVICE_ROLE_KEY` | 本機可空 | 僅後端持有；瀏覽器不得取得 |
+| `SUPABASE_ANON_KEY` | 選填 | 轉接若需要公開 anon 金鑰才填 |
+| `AUTH_CALLBACK_ORIGIN` | `http://localhost:5173` | 部署由 `PUBLIC_URL`／`render-env.sh` 寫入；Google 與信件連結回到這個原點 |
+| `GOOGLE_CLIENT_ID` | 本機要跳到 Google 帳戶頁時必填 | Google OAuth 網頁用戶端 ID；瀏覽器不得持有。staging 有 `SUPABASE_URL` 時走託管身分 authorize |
+| `GOOGLE_CLIENT_SECRET` | 與上一鍵成對 | 僅後端持有；勿 commit |
 
 #### 1.1.1 C1 成本估價（本次 FinOps 部署必讀）
 
@@ -1174,12 +1180,11 @@ psql "$DATABASE_URL" -c "SELECT project_id, user_id, role, invited_by
 
 ##### 成員守門的兩個前提（合併前必修第 31 列 (c)(g)，2026-10-31 補記）
 
-- **守門依賴 `users.authorization_status`，而它要後端至少啟動一次才存在。**
+- **守門依賴 `users.authorization_status`。**
   停用守門、自動改選、升任管理者與自我降級／移出的管理者計數都以「合格」判定
-  （啟用中、J5 已核准、全域 `K3.edit`），合格判定讀這一欄。`schema_rbac.sql` 的
-  `users` DDL **沒有**這一欄，它由 `backend/database.py` 啟動時的補丁加上。只跑過
-  `schema_rbac.sql`、後端從未啟動的資料庫，任何成員寫入都會因缺欄失敗；正常部署
-  （compose 起 backend）不會遇到。
+  （啟用中、J5 已核准、全域 `K3.edit`），合格判定讀這一欄。新環境由
+  `schema_rbac.sql` 建立這一欄（預設 `approved`）。既有非空 volume 不會重跑
+  initdb，仍由 `backend/database.py` 啟動時的 `_ensure_j5_schema` 補上。
 - **回填不看 `is_active`。** `_BACKFILL_SQL` 只看「該專案無任何成員列」，已停用擁有者
   的零成員專案也會被補成 `project_admin`。這是刻意保留的現況（2026-10-31 裁決：
   只寫進文件、SQL 不變）——補出來的這一列與其他已停用管理者一樣，由停用守門與
@@ -1425,6 +1430,28 @@ psql "$DATABASE_URL" -c "SET enable_seqscan=off;
 > 步驟名因此比內容窄。**刻意不改**：本單元的判準之一是 `ci.yml` 的 diff 為空
 > （`NFR8.20` 的可驗證面）。這與該 job 自身註解記載的同形取捨一致
 > （「這個 job 的 id 與 name 現在都比它的內容窄……刻意不改」）。
+
+#### 2.2.13 信箱註冊與第二因子（`email-mfa-auth`）
+
+`users` 新增 `email`、`supabase_user_id`、`email_verified`、`mfa_enabled`；`password_hash` 改為可空（只給尚未綁定信箱的舊帳號）。`schema_rbac.sql` 同時建立既有的 `authorization_status`（預設 `approved`），讓只套用這支 SQL、尚未啟動後端的資料庫也能以 ORM 寫入 `users`。新表：`pending_signups`、`auth_challenges`、`recovery_codes`、`email_links`、`attempt_windows`、`auth_settings`、`auth_audit_events`。`auth_challenges` 另有 `identity_access_token`、`identity_refresh_token`，只在第一因子通過後的短效挑戰期間保存身分服務使用者權杖，挑戰結束即清空；不得寫進日誌或回給瀏覽器。
+
+新環境由 `schema_rbac.sql` 建立。**既有非空 volume** 不會再跑 initdb；後端啟動時 `database._ensure_email_mfa_schema()` 補欄與建表，`_ensure_auth_settings_row()` 在缺列時寫入 `min_acceptable_iat=now`。已存在的設定列不會被覆寫。缺 `auth_settings` 列時完整登入一律拒絕。既有庫若已有 `auth_challenges`，啟動補丁會加上上述兩個權杖欄。
+
+切換後，簽發時間早於 `min_acceptable_iat` 的舊 JWT 不能打業務 HTTP、大腦或協作連線。既有帳號第一次登入走舊帳號綁定：username 過渡入口仍在，綁定後改信箱登入並完成第二因子。staging **不**豁免 MFA。
+
+部署必要鍵（無 fallback）：`SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`、`AUTH_CALLBACK_ORIGIN`。CI／ui-regression stack 內嵌 `AUTH_MAIL_STUB=1`、`AUTH_IDENTITY_STUB=1`。真實寄信不在 CI 跑。staging 真實寄信走同一個 Supabase 專案的自訂 SMTP；未設 SMTP 時內建寄信只寄給團隊成員，且每小時 2 封。
+
+Google 登入的本機與 ut 分開如下。兩邊共用同一個 Google 網頁用戶端與同一個 Supabase 專案，因為託管身分的 Google provider 一次只能綁一組用戶端。
+
+| 項目 | 本機 | ut（`https://cloud360.danniel.cc`） |
+|---|---|---|
+| `AUTH_CALLBACK_ORIGIN` | `http://localhost:5173` | `https://cloud360.danniel.cc`（由 `PUBLIC_URL` 寫入） |
+| Google 已授權 JavaScript 來源 | `http://localhost:5173`、`http://127.0.0.1:5173` | `https://cloud360.danniel.cc` |
+| Google 重新導向 URI | `https://<project>.supabase.co/auth/v1/callback` | 同一個 Supabase callback |
+| Supabase Redirect URLs | `http://localhost:5173/**`、`http://127.0.0.1:5173/**` | `https://cloud360.danniel.cc/**` |
+| 授權網域 | （localhost 不必列） | `danniel.cc` |
+
+不要把 `https://cloud360.danniel.cc/login` 登記成 Google 重新導向 URI。Google 先回到 Supabase，再由 Cloud-360 的 `/api/auth/google/callback` 接回。OAuth 應用若仍是「測試中」，ut 與本機都只有已列入的測試使用者能走 Google 登入。
 
 #### 2.2.1 A3 `architecture_reviews`（DDL 摘要）
 

@@ -96,6 +96,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [logout]);
 
   const login = async (username: string, tokenVal: string, roleVal: string | null) => {
+    // 只有完整登入（呼叫端確認 next=session）才把憑證寫進 sessionStorage。
+    if (!tokenVal) return;
     notifyAuthBoundary();
     clearLegacyAuthStorage();
     sessionStorage.setItem(TOKEN_STORAGE_KEY, tokenVal);

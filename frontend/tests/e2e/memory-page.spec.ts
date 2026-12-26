@@ -183,6 +183,7 @@ async function setup(page: Page, records: MemoryStub[]): Promise<MemoryServerStu
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
+        next: 'session',
         access_token: 'e2e-token',
         token_type: 'bearer',
         username: SELF_NAME,
@@ -209,7 +210,7 @@ async function setup(page: Page, records: MemoryStub[]): Promise<MemoryServerStu
   await page.route('**/api/memory/**', (route) => stub.handle(route));
 
   await page.goto('/');
-  await page.getByPlaceholder('請輸入您的帳號').fill(SELF_NAME);
+  await page.getByTestId('login-email-input').fill(`${SELF_NAME}@example.test`);
   await page.getByPlaceholder('請輸入密碼').fill('e2e-password');
   await page.getByRole('button', { name: '登入系統' }).click();
   await expect(page).not.toHaveURL(/\/login$/);

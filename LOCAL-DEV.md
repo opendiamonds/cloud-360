@@ -11,7 +11,7 @@
 
 | 功能面 | 需要 | 缺了會怎樣 |
 |---|---|---|
-| 登入／RBAC／使用者管理（J1、J3a、J3b） | **只要 PostgreSQL** | — |
+| 登入／RBAC／使用者管理（J1、J3a、J3b） | **PostgreSQL**。`APP_ENV=local` 且 `SUPABASE_URL` 與 `GOOGLE_CLIENT_ID` 都留空時，寄信與身分走 stub；bootstrap `admin` 可單因子登入。要讓 Google 登入跳到 `accounts.google.com`，在 `backend/.env` 填 `GOOGLE_CLIENT_ID`／`GOOGLE_CLIENT_SECRET`，並重啟後端。要真實收到驗證信，不要設 `AUTH_MAIL_STUB`，並在同一個 Supabase 專案啟用自訂 SMTP | 非 local 缺 `SUPABASE_URL`／`SUPABASE_SERVICE_ROLE_KEY`／`AUTH_CALLBACK_ORIGIN` 時後端拒絕啟動 |
 | 架構圖 CRUD／分享（A2、A4） | 只要 PostgreSQL | — |
 | Well-Architected 離線規則打分（A3 的規則層） | 只要 PostgreSQL | — |
 | **A1 對話產圖** | PostgreSQL ＋ **一個能認證的 LLM 供應商**（見下方 H1） | API 回 **500** |
@@ -253,6 +253,10 @@ psql "postgresql://postgres:postgres@localhost:5432/cloud360" -f schema_rbac.sql
 啟動失敗**的 `_ensure_*`（其餘失敗只記 warning）：缺這一欄時工作區、專案頁讀圖全數 500，
 所以寧可啟動失敗。看到 `diagram status schema 補丁失敗` 就是這一支。
 
+`_ensure_email_mfa_schema()` 會為既有 `auth_challenges` 補上
+`identity_access_token`、`identity_refresh_token`。這兩個欄位只在登入挑戰未完成時保存
+身分服務使用者權杖，讓後端重載後仍能核對 TOTP；挑戰完成、作廢或過期後必須清空。
+
 ### ⚠️ H6：`schema_rbac.sql` 不會給你 `U5`／`U18` 的表，而 `U19` 的程式會真的去讀它們
 
 **這一節是 `U19 membership-service` 加的，而它是第一個在執行期真的讀寫
@@ -356,9 +360,9 @@ DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/cloud360 \
 ```
 
 前置條件：目標資料庫已套用 `schema_rbac.sql`（含 `U19` 回補的
-`reselection_events.cause`）。`users.authorization_status` 不在 `schema_rbac.sql`
-裡，`test_membership_concurrency` 會在 `setUpClass` 呼叫 `database._ensure_j5_schema()`
-補上它（合併前必修第 1 ＋ 4 項起停用守門會讀這一欄）。其中 `C4` 會真的等滿取鎖逾時
+`reselection_events.cause`，以及 `users.authorization_status`）。
+`test_membership_concurrency` 仍會在 `setUpClass` 呼叫 `database._ensure_j5_schema()`，
+用來涵蓋尚未重跑 SQL 的既有庫（合併前必修第 1 ＋ 4 項起停用守門會讀這一欄）。其中 `C4` 會真的等滿取鎖逾時
 （約 5 秒）。沒有 Docker 時，可用 Homebrew 的 `postgresql@17`（含 `pgvector`）在暫存
 目錄 `initdb` 一個丟棄用的實例，以 TCP 埠啟動（`-c unix_socket_directories=`，避免
 macOS 路徑長度上限）再套用 `schema_rbac.sql`。**`DATABASE_URL` 必須顯式帶 `+psycopg` 後綴**，
@@ -404,6 +408,24 @@ APP_ENV=local
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/cloud360
 JWT_SECRET=dev_only_change_me
 CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+# 本機 stub：SUPABASE_URL 與 GOOGLE_CLIENT_ID 都留空即可。回呼原點給驗證信與 Google。
+# 要讓 Google 登入跳到 Google 帳戶頁，填 SUPABASE_* 與（可選）GOOGLE_CLIENT_ID／SECRET 後重啟後端。
+# 要真實收到驗證信：不要設 AUTH_MAIL_STUB=1，並在 Supabase 啟用自訂 SMTP。
+# 本機與 ut 共用同一個 Google 網頁用戶端與同一個 Supabase 專案，回呼原點必須分開：
+#   本機 AUTH_CALLBACK_ORIGIN=http://localhost:5173
+#   ut   AUTH_CALLBACK_ORIGIN=https://cloud360.danniel.cc
+# Google Cloud 已授權 JavaScript 來源須同時包含：
+#   http://localhost:5173
+#   http://127.0.0.1:5173
+#   https://cloud360.danniel.cc
+#   https://gccahvdgcngqdbimkxnm.supabase.co
+# Google 重新導向 URI 只登記 Supabase：
+#   https://gccahvdgcngqdbimkxnm.supabase.co/auth/v1/callback
+# Supabase Redirect URLs 須同時包含：
+#   http://localhost:5173/**
+#   http://127.0.0.1:5173/**
+#   https://cloud360.danniel.cc/**
+AUTH_CALLBACK_ORIGIN=http://localhost:5173
 
 # LLM 供應商：openrouter（本機改用 claude-code 見第 0 節 H1）。`LLM_PROVIDER=cli` 已退役（RAID R-11
 # 已修）：設它會退回 openrouter 並記一行 ERROR。注意舊的 backend/.env.example
@@ -576,6 +598,8 @@ cd frontend && npm ci && npm run dev
 
 → http://localhost:5173
 
+Vite 開發伺服器會把 `/api` 轉到 `VITE_API_BASE_URL`。Google 回呼登記在 `AUTH_CALLBACK_ORIGIN`（本機是 `http://localhost:5173/api/auth/google/callback`），沒有這層轉發時瀏覽器會停在前端而進不了後端 callback。改 `vite.config.ts` 後要重啟 `npm run dev`。
+
 **`VITE_API_BASE_URL` 是 build 期變數，不是 runtime 變數。** `npm run dev` 會讀 `.env`，但 **Docker 映像是 build ARG** —— 部署時改值必須**重建 frontend image**，只重啟容器不會生效。
 
 ---
@@ -707,6 +731,11 @@ docker compose -f deploy/docker-compose.test.yml down -v
 |---|---|---|
 | `ModuleNotFoundError: No module named 'services'` | 不在 `backend/` 下啟動 | `cd backend` 再跑 |
 | 前端叫得到頁面但 API 全 401／CORS | `CORS_ORIGINS` 沒含前端實際 origin | 對齊 `backend/.env` 與前端 port |
+| 按「使用 Google 登入」沒有出現 Google 帳戶頁，直接回到本站補 username | 本機仍走 stub：`SUPABASE_URL` 未填，或填了但沒重啟後端；`:8090` 測試 stack 預設 `AUTH_IDENTITY_STUB=1` | 在 `backend/.env` 填 `SUPABASE_URL` 與金鑰並重啟 uvicorn；用 `:5173` 驗證。`:8090` 要真實 Google 須重建 stack 且關掉 identity stub |
+| 信箱註冊後畫面說已寄驗證信，但收件匣沒有信 | `AUTH_MAIL_STUB=1` 時只記 stub 日誌，不會真的寄出。就算關掉 stub，Supabase 內建寄信也只寄給專案團隊成員，且每小時 2 封 | 拿掉 `AUTH_MAIL_STUB` 並重啟後端。在 Supabase Authentication → SMTP 啟用自訂 SMTP。本機驗證信連結指向 `AUTH_CALLBACK_ORIGIN` |
+| ut 的 Google 登入失敗，本機卻可以 | Google JavaScript 來源或 Supabase Redirect URLs 只登了本機；或 ut 的 `AUTH_CALLBACK_ORIGIN` 仍是 localhost | 確認 GCP 來源含 `https://cloud360.danniel.cc`，Supabase 允許 `https://cloud360.danniel.cc/**`，部署環境的回呼原點是該 HTTPS 原點 |
+| 驗證器六位數被說錯誤，但其實是對的 | 真實 Supabase 路徑核對 TOTP 需要第一因子拿到的使用者權杖；後端重載若沒還原權杖，會被誤判成驗證碼錯誤。挑戰只有 5 分鐘 | 重新 Google／信箱登入後再掃**當下**頁面的 QR。確認後端已重啟並補上 `auth_challenges.identity_*` 欄。`:8090` stub 仍只接受 `123456` |
+| 驗證器顯示 localhost 而不是 Cloud-360 | Supabase TOTP URI 預設用 Site URL；本機 Site URL 是 `http://localhost:5173`。已掃過的舊項目不會自己改名 | 後端會把綁定用的 otpauth 改寫成 `issuer=Cloud-360`。在驗證器刪掉 localhost 那一筆，重新登入後再掃當下頁面的 QR |
 | 改了 `VITE_API_BASE_URL` 沒生效 | 它是 build 期變數 | dev 重啟 vite；Docker 要**重建映像** |
 | 改了 `schema_rbac.sql` 沒生效 | 只在空資料目錄執行（H2） | 重建資料庫，或改用 `_ensure_*_schema()` |
 | A1 產圖回 500 | 缺金鑰／缺 CLI／`ANTHROPIC_API_KEY` 沒留空 | 見第 5 節的四步 |

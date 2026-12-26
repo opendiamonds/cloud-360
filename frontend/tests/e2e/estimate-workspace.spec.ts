@@ -11,6 +11,7 @@ const FIXTURE = path.join(process.cwd(), 'tests/fixtures/aws-estimate.csv');
 
 async function login(page: Page, username: string, password: string) {
   await page.goto('/');
+  await page.getByTestId('login-legacy-toggle').click();
   await page.getByPlaceholder('請輸入您的帳號').fill(username);
   await page.getByPlaceholder('請輸入密碼').fill(password);
   await page.getByRole('button', { name: '登入系統' }).click();
