@@ -2075,14 +2075,20 @@ export interface components {
             mfa_enabled: boolean;
             /** Next */
             next: string;
-            /** Otpauth Url */
+            /**
+             * Otpauth Url
+             * @default
+             */
             otpauth_url: string;
             /**
              * Qr Svg
              * @default
              */
             qr_svg: string;
-            /** Secret */
+            /**
+             * Secret
+             * @default
+             */
             secret: string;
         };
         /** EstimateSetDetailView */

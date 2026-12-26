@@ -150,6 +150,35 @@ class IdentityAdapterTest(unittest.TestCase):
         self.assertNotIn("localhost", enrolled.otpauth_url)
         self.assertEqual(enrolled.qr_svg, "")
 
+    def test_http_has_verified_totp_reads_admin_factors(self):
+        """
+        @purpose 真實身分轉接能看出使用者是否已有已驗證 TOTP
+        @given HttpIdentityAdapter 攔截 admin factors
+        @step 回傳 verified totp | has_verified_totp 為 True
+        @step 只回傳 unverified totp | has_verified_totp 為 False
+        @pass 已驗證與未驗證可區分
+        @story US3.1
+        """
+        from services.identity_adapter import HttpIdentityAdapter
+
+        adapter = HttpIdentityAdapter("https://example.supabase.co", "service-key", "anon-key")
+
+        def verified_request(method, path, **kwargs):
+            if method == "GET" and path.endswith("/factors"):
+                return [{"id": "f1", "factor_type": "totp", "status": "verified"}]
+            raise AssertionError(f"{method} {path}")
+
+        adapter._request = verified_request
+        self.assertTrue(adapter.has_verified_totp("uid-bound"))
+
+        def unverified_request(method, path, **kwargs):
+            if method == "GET" and path.endswith("/factors"):
+                return [{"id": "f2", "factor_type": "totp", "status": "unverified"}]
+            raise AssertionError(f"{method} {path}")
+
+        adapter._request = unverified_request
+        self.assertFalse(adapter.has_verified_totp("uid-bound"))
+
     def test_http_send_auth_email_puts_redirect_in_query(self):
         """
         @purpose 驗證信與重設信必須把 Cloud-360 回呼放在 GoTrue 的 redirect_to query

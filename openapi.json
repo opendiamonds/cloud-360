@@ -970,6 +970,7 @@
             "type": "string"
           },
           "otpauth_url": {
+            "default": "",
             "title": "Otpauth Url",
             "type": "string"
           },
@@ -979,15 +980,14 @@
             "type": "string"
           },
           "secret": {
+            "default": "",
             "title": "Secret",
             "type": "string"
           }
         },
         "required": [
           "next",
-          "challenge_id",
-          "secret",
-          "otpauth_url"
+          "challenge_id"
         ],
         "title": "EnrollStartResponse",
         "type": "object"

@@ -302,6 +302,10 @@ export const LoginPage: React.FC = () => {
           setError(typeof data.detail === 'string' ? data.detail : '無法開始綁定');
           return;
         }
+        if (data.next === 'challenge') {
+          setStep('challenge');
+          return;
+        }
         setEnrollSecret(data.secret || '');
         setOtpauthUrl(data.otpauth_url || '');
         setQrSvg(typeof data.qr_svg === 'string' ? data.qr_svg : '');
