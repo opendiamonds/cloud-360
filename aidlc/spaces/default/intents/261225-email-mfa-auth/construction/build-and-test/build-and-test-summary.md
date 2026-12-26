@@ -6,7 +6,7 @@
 
 - 建置：成功。CI 對等指令結束碼 0。
 - 測試：本機自動化成功。全量 unittest 1827 則、Playwright 259 則、PG 約束 2 則皆通過。
-- 階段結果：失敗。NFR2.2 staging 真實寄信、NFR6.1 TCMS、NFR9.1 真實 TOTP 時窗仍是 `Unverified`。
+- 階段結果：建置與本機自動化成功。NFR6.1 已由後續 `tcms-test-cases` 補齊產出與同步。NFR2.2 staging 真實寄信、NFR9.1 真實 TOTP 時窗仍待手動案例在真實環境執行。
 - 上游：`construction/email-mfa-auth/code-generation/{code-generation-plan,unit-test-instructions,code-summary}.md`
 
 ## 測試類型清冊
@@ -42,7 +42,7 @@
 | NFR3.4 | performance-requirements.md | 主要步驟可用鍵盤完成 | 鍵盤完成登入與第二因子 | `/tmp/c360-bt/keyboard-nfr.log` | build-and-test | Met |
 | NFR4.1 | security-requirements.md | 不擴大 PBT 清單；既有核心 PBT 綠燈 | 核心 PBT 綠燈 | `/tmp/c360-bt/{pbt-iac,pbt-routing,pbt-cost}.log` | build-and-test | Met |
 | NFR5.1 | security-requirements.md | 挑戰不放 Redis；CI 不跑 tests_redis | 挑戰在資料庫；CI 無 tests_redis | `backend/models.py` | build-and-test | Met |
-| NFR6.1 | security-requirements.md | tcms-test-cases 四項產出與驗證 | 尚未產出 | `TESTING.md` | tcms-test-cases | Unverified |
+| NFR6.1 | security-requirements.md | tcms-test-cases 四項產出與驗證 | 覆蓋盤點、7 則手動案例、突變驗證、`/tcms-verify` 通過；手動案例已同步 TC-353～359 | `construction/tcms-test-cases/` | tcms-test-cases | Met |
 | NFR7.1 | security-requirements.md | 秘密不進版控、日誌、前端錯誤原文 | 抽查未見實值金鑰 | `/tmp/c360-bt/security-grep.log` | build-and-test | Met |
 | NFR7.2 | security-requirements.md | 非 local 缺鍵啟動失敗且含鍵名 | 缺鍵測試通過 | `test_email_mfa_identity.py` | build-and-test | Met |
 | NFR7.3 | security-requirements.md | 密碼／TOTP／恢復碼／重設憑證不明文入庫或入日誌 | 恢復碼雜湊；日誌無原文 | 測試庫、recovery 測試 | build-and-test | Met |
@@ -73,12 +73,12 @@
 
 - 建置就緒：是。
 - 本機測試就緒：是。
-- 部署就緒：否。staging 真實寄信與真實 TOTP 時窗未驗證；TCMS 未完成。
-- 本階段：失敗，因為三項適用目標 `Unverified`。
+- 部署就緒：否。TCMS 產出已完成；staging 真實寄信與真實 TOTP 時窗仍待手動案例執行。
+- 本階段：自動化與契約目標已 Met。NFR2.2、NFR9.1 仍 `Unverified`，改由手動案例承接。
 
 ## 已知限制
 
 - 真實 Google／Supabase／寄信不在本機 stub 環境執行。
 - 付費方案未開通。
-- `tcms-test-cases` 即使 classic 計畫列 Skip，Mandated 仍要求後續做完。
+- `tcms-test-cases` 即使 classic 計畫列 Skip，Mandated 仍要求做完；本 record 已補齊該 stage 產出。
 - 測試 stack 必須用 `http://localhost:8090`，且不可繼承本機 Redis 連線字串。

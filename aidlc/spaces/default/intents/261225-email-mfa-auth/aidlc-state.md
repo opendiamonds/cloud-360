@@ -16,7 +16,7 @@
 
 ## Scope Configuration
 - **Stages to Execute**: 0.1, 0.2, 0.3, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6
-- **Stages to Skip**: 1.1 (intent-capture), 1.2 (market-research), 1.3 (feasibility), 1.4 (scope-definition), 1.5 (team-formation), 1.6 (rough-mockups), 1.7 (approval-handoff), 3.7 (ci-pipeline), 3.8 (tcms-test-cases), 4.1 (deployment-pipeline), 4.2 (environment-provisioning), 4.3 (deployment-execution), 4.4 (observability-setup), 4.5 (incident-response), 4.6 (performance-validation), 4.7 (feedback-optimization)
+- **Stages to Skip**: 1.1 (intent-capture), 1.2 (market-research), 1.3 (feasibility), 1.4 (scope-definition), 1.5 (team-formation), 1.6 (rough-mockups), 1.7 (approval-handoff), 3.7 (ci-pipeline), 4.1 (deployment-pipeline), 4.2 (environment-provisioning), 4.3 (deployment-execution), 4.4 (observability-setup), 4.5 (incident-response), 4.6 (performance-validation), 4.7 (feedback-optimization)
 - **Depth**: Standard
 - **Test Strategy**: Standard
 - **Review Override**: 
@@ -111,7 +111,7 @@ Per unit: [TBD]
 - [x] code-generation — EXECUTE
 - [-] build-and-test — EXECUTE
 - [ ] ci-pipeline — SKIP
-- [ ] tcms-test-cases — SKIP
+- [x] tcms-test-cases — EXECUTE
 
 ### OPERATION PHASE
 - [ ] deployment-pipeline — SKIP
@@ -124,14 +124,14 @@ Per unit: [TBD]
 
 ## Current Status
 - **Lifecycle Phase**: CONSTRUCTION
-- **Current Stage**: build-and-test
+- **Current Stage**: tcms-test-cases
 - **Next Stage**: none
 - **Status**: Running
-- **Last Updated**: 2026-12-25T20:14:52Z
+- **Last Updated**: 2026-12-26T11:40:00Z
 
 - **Construction Autonomy Mode**: autonomous
 
 ## Session Resume Point
-- **Last Completed Stage**: code-generation
-- **Next Action**: Execute Build and Test
+- **Last Completed Stage**: tcms-test-cases
+- **Next Action**: 手動執行 TC-353～359，並在合併前確認真實寄信、Google 與 TOTP
 - **Pending Artifacts**: none
