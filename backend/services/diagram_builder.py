@@ -1842,6 +1842,15 @@ def generate_fallback_svg(service_name: str) -> str:
     )
 
 
+_LOGGED_ICON_PROVIDERS = frozenset({"aws", "gcp", "azure", "compound"})
+
+
+def _safe_log_provider(provider: str) -> str:
+    """節點名稱屬於圖的內容，供應商也可能是 AI 自行填寫的文字：日誌只記已知的供應商。"""
+    key = (provider or "").strip().lower()
+    return key if key in _LOGGED_ICON_PROVIDERS else "other"
+
+
 def _lookup_svg_in_catalog(
     catalog: list[dict[str, Any]],
     *,
@@ -1849,22 +1858,21 @@ def _lookup_svg_in_catalog(
     search_name: str,
     provider: str,
 ) -> str | None:
+    log_provider = _safe_log_provider(provider)
     entry = _select_icon_entry(catalog, search_name)
     if entry is None:
         logger.warning(
-            "n8n 目錄（%d 項）查無 %s（供應商：%s）的圖示，改用灰底佔位圖",
+            "n8n 目錄（%d 項，供應商：%s）查無圖示，改用灰底佔位圖",
             len(catalog),
-            service_name,
-            provider,
+            log_provider,
         )
         return None
     svg = _svg_from_entry(entry)
     if svg:
         return svg
     logger.warning(
-        "n8n 目錄項 %r 匹配到 %s，但不含 SVG 內容，改用灰底佔位圖",
-        entry.get("icon_name") or entry.get("name"),
-        service_name,
+        "n8n 目錄項（供應商：%s）不含 SVG 內容，改用灰底佔位圖",
+        log_provider,
     )
     return None
 
@@ -1886,6 +1894,9 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
     search_name = _normalise_icon_name(service_name)
     if not search_name:
         search_name = service_name.strip()
+
+    log_provider = _safe_log_provider(provider)
+    logger.info("呼叫 n8n 圖示服務 provider=%s", log_provider)
 
     is_compound = provider_key == "compound"
     if is_compound:
@@ -1913,8 +1924,6 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
             _ICON_CACHE[cache_key] = svg
             return svg
         return fallback_svg
-
-    logger.info("呼叫 n8n 圖示服務: service=%s, search_name=%s, provider=%s", service_name, search_name, provider)
 
     n8n_user = os.environ.get("N8N_USER")
     n8n_password = os.environ.get("N8N_PASSWORD")
