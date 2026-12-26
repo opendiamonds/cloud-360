@@ -18,7 +18,7 @@ backend/.venv/bin/python -m unittest discover -s backend/tests -t backend -p 'te
 - NFR8.1／NFR8.2：只持有挑戰識別時，業務 HTTP 拒絕；過期挑戰與舊 JWT 拒絕。
 - NFR1.1：認證端點 TestClient 斷言 status 與欄位集合。
 - NFR8.5：登入失敗、第二因子失敗、寄信次數上限。
-- 本機豁免只適用 bootstrap `admin` 與允許的 demo persona；一般帳號不豁免。
+- bootstrap `admin` 任何環境可單因子；demo persona 僅本機允許時豁免；一般帳號不豁免。
 
 ## 秘密與網路暴露
 

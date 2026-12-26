@@ -57,8 +57,8 @@
 | AC3.2.3 | 恢復碼成功後立即失效 | `test_recovery_code_cannot_be_reused_after_success` |
 | AC3.2.4 | 自動化走完登入後進入已登入狀態 | `login-email-mfa.spec.ts` |
 | AC3.2.5 | 挑戰逾時須重新登入 | `test_expired_challenge_requires_relogin` |
-| AC3.3.1 | 本機 bootstrap admin／demo 可單因子 | `test_bootstrap_admin_exempt_in_test_env` |
-| AC3.3.2 | staging 不得豁免 | `test_staging_never_exempts_admin` |
+| AC3.3.1 | bootstrap admin 任何環境可單因子；本機 demo 可單因子 | `test_bootstrap_admin_exempt_in_test_env`、`test_staging_admin_keeps_username_single_factor` |
+| AC3.3.2 | staging 上非 admin 不得豁免 | `test_staging_ordinary_legacy_user_still_binds_mailbox` |
 | AC3.3.3 | 一般帳號任何環境都不得豁免 | `test_ordinary_account_never_exempt` |
 | AC4.1.1 | 舊帳號須綁定信箱、驗證並完成第二因子 | `test_legacy_bind_sends_verify_and_returns_next`、`test_after_bind_verify_goes_to_enroll` |
 | AC4.1.2 | 綁定信箱衝突則拒絕 | `test_legacy_bind_duplicate_email_conflict` |

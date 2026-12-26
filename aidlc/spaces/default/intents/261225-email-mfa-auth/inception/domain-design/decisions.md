@@ -63,7 +63,7 @@
 
 ## ADR-009: 本機豁免不擴大到一般帳號
 
-- **Context** — 需求只允許本機不安全預設開關下的 bootstrap admin 與 demo persona 維持單因子。
-- **Decision** — `IdentityAndSession` 依環境與開關判斷豁免。一般已註冊帳號在任何環境都要第二因子。staging 不得豁免。
-- **Consequences** — 本機自動化若走一般帳號，仍要能完成第二因子或走手動桶。安全：豁免範圍寫死，避免設定漂移把 staging 放成單因子。
-- **Alternatives Rejected** — 本機全部帳號單因子。staging 也豁免種子管理員。
+- **Context** — bootstrap `admin` 依營運規定不走信箱。demo persona 只在本機不安全預設開關下維持單因子。
+- **Decision** — `IdentityAndSession` 對 `username=admin` 在任何環境豁免信箱綁定與第二因子。demo persona 仍依環境與開關判斷。一般已註冊帳號在任何環境都要第二因子。
+- **Consequences** — staging 管理員可用帳號密碼進入。本機自動化若走一般帳號，仍要能完成第二因子或走手動桶。安全：豁免範圍寫死為 `admin`，避免設定漂移把 staging 一般帳號放成單因子。
+- **Alternatives Rejected** — 本機全部帳號單因子。staging 連 `admin` 也強制信箱與 TOTP。
