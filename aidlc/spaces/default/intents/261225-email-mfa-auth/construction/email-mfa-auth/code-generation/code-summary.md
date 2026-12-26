@@ -7,7 +7,7 @@
 - `users` 增加 `email`、`supabase_user_id`、`email_verified`、`mfa_enabled`；未綁定舊帳號的 `password_hash` 可空。新表保存 pending 註冊、挑戰、恢復碼、信件連結、次數窗、最早可接受 JWT `iat` 與稽核。
 - 登入／註冊成功必回 `next`。只有 `next=session` 才發完整 JWT，`sub` 仍是 username。挑戰識別不能當業務 Bearer。
 - 切換門檻寫在 PostgreSQL `auth_settings`。缺列或 `iat` 早於門檻時，業務 HTTP、大腦與協作連線都拒絕。
-- 本機／test／ci 且不安全預設允許時，只有 bootstrap `admin` 與（local 或明確 opt-in 的）demo persona 可單因子。staging 永不豁免。一般帳號永不豁免。
+- bootstrap `admin` 在任何環境都以帳號密碼單因子登入，不必綁定信箱。demo persona 僅在 local 或明確 opt-in 時可單因子。staging 上非 `admin` 帳號不豁免。一般帳號永不豁免。
 - 登入頁依 `next` 切步驟；側欄、分享、成員、管理仍顯示 username。重設連結回到 `/login`。
 - 環境範本、compose、`render-env.sh`、`DEPLOY.md`、`LOCAL-DEV.md`、`schema_rbac.sql` 已同步。真實寄信不進 CI。
 

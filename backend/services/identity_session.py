@@ -114,17 +114,17 @@ def _truthy(name: str) -> bool:
 
 
 def mfa_exempt(user: User) -> bool:
-    """本機豁免只給 bootstrap admin 與 demo persona。staging 永不豁免。"""
+    """bootstrap admin 任何環境都維持帳號密碼單因子。demo persona 只在本機豁免。"""
     import os
-
-    app_env = os.environ.get("APP_ENV", "local").strip().lower()
-    if app_env not in {"local", "test", "ci"}:
-        return False
-    from database import _allow_insecure_default_personas, _allow_insecure_default_users
 
     username = (user.username or "").lower()
     if username == "admin":
-        return _allow_insecure_default_users()
+        return True
+    app_env = os.environ.get("APP_ENV", "local").strip().lower()
+    if app_env not in {"local", "test", "ci"}:
+        return False
+    from database import _allow_insecure_default_personas
+
     if username in PERSONA_USERNAMES:
         return _allow_insecure_default_personas()
     return False
@@ -623,7 +623,11 @@ def login_password(
         user = db.query(User).filter(User.username == uname).first()
         if user is None:
             _fail_login(db, subject)
-        if user.email and user.email_verified:
+        if (
+            user.email
+            and user.email_verified
+            and (user.username or "").lower() != "admin"
+        ):
             raise HTTPException(status_code=403, detail="此帳號已綁定信箱，請改用信箱登入")
         if not user.password_hash or not verify_password(password, user.password_hash):
             _fail_login(db, subject)

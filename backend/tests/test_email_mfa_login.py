@@ -127,14 +127,15 @@ class LoginEmailMfaTest(EmailMfaHarness, unittest.TestCase):
         )
         self.assertNotEqual(res.json()["next"], "session")
 
-    def test_staging_never_exempts_admin(self):
+    def test_staging_admin_keeps_username_single_factor(self):
         """
-        @purpose staging 即使是 admin 也不豁免第二因子
-        @api POST /api/auth/login -> 200 | next=bind_legacy
-        @given APP_ENV=staging 的 admin
+        @purpose staging 的 bootstrap admin 仍可用帳號密碼單因子登入，不必綁信箱或第二因子
+        @api POST /api/auth/login -> 200 | next=session 並帶 access_token
+        @given APP_ENV=staging 的 admin 舊帳號
         @step username 登入 | 200
-        @pass next 不是 session
+        @pass next 為 session，且沒有 challenge_id
         @story US3.3
+        @note 回歸：ut 部署後 admin 被要求綁信箱與 OTP。畫面會進入 bind_legacy。既有案例只鎖 staging 不得豁免，沒有保留「只有 admin 不走信箱」這條營運規定。
         """
         self.seed_legacy_user(username="admin", password="admin123", role="Platform_Admin")
         with patch.dict(os.environ, {"APP_ENV": "staging"}):
@@ -143,7 +144,52 @@ class LoginEmailMfaTest(EmailMfaHarness, unittest.TestCase):
                 json={"username": "admin", "password": "admin123"},
             )
         self.assertEqual(res.status_code, 200)
-        self.assertNotEqual(res.json()["next"], "session")
+        body = res.json()
+        self.assertEqual(body["next"], "session")
+        self.assertTrue(SESSION_FIELDS.issubset(set(body.keys())))
+        self.assertTrue(body["access_token"])
+        self.assertIsNone(body.get("challenge_id"))
+
+    def test_staging_ordinary_legacy_user_still_binds_mailbox(self):
+        """
+        @purpose staging 上非 admin 的舊帳號仍須綁定信箱
+        @api POST /api/auth/login -> 200 | next=bind_legacy
+        @given APP_ENV=staging 的一般舊帳號
+        @step username 登入 | 200
+        @pass next 為 bind_legacy，無 access_token
+        @story US3.3
+        """
+        self.seed_legacy_user(username="legacy1", password="secret1")
+        with patch.dict(os.environ, {"APP_ENV": "staging"}):
+            res = self.client.post(
+                "/api/auth/login",
+                json={"username": "legacy1", "password": "secret1"},
+            )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["next"], "bind_legacy")
+        self.assertIsNone(res.json().get("access_token"))
+
+    def test_staging_admin_username_login_survives_bound_email(self):
+        """
+        @purpose bootstrap admin 即使列上已有已驗證信箱，仍可用 username 登入
+        @api POST /api/auth/login -> 200 | next=session
+        @given APP_ENV=staging 且 admin 已寫入已驗證信箱
+        @step username 登入 | 200
+        @pass next 為 session，不得要求改用信箱
+        @story US3.3
+        """
+        user = self.seed_legacy_user(username="admin", password="admin123", role="Platform_Admin")
+        user.email = "admin@example.test"
+        user.email_verified = True
+        self.db.commit()
+        with patch.dict(os.environ, {"APP_ENV": "staging"}):
+            res = self.client.post(
+                "/api/auth/login",
+                json={"username": "admin", "password": "admin123"},
+            )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["next"], "session")
+        self.assertTrue(res.json()["access_token"])
 
     def test_disabled_account_cannot_login(self):
         """

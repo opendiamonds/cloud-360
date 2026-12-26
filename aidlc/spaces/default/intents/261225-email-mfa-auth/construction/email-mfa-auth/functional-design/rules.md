@@ -104,11 +104,11 @@ rules:
     violation: 跳過第二因子不得進入產品。
     source: FR3.2
   - id: BR3.3
-    statement: 僅本機不安全預設帳號可維持單因子。
+    statement: bootstrap admin 任何環境可維持單因子；demo persona 僅本機豁免。
     category: authorization
     applies_to: User
     trigger: 登入
-    logic: IF 本機且現行不安全預設開關允許，且帳號是 bootstrap admin 或 demo persona，THEN 登入可直接完整登入。staging 或未開這些開關的環境不得豁免。一般註冊帳號在任何環境都不得豁免。
+    logic: IF 帳號是 bootstrap admin，THEN 任何環境都以 username 加密碼直接完整登入，不必綁定信箱。IF 本機且現行不安全預設開關允許，且帳號是 demo persona，THEN 登入可直接完整登入。staging 上非 admin 帳號不得豁免。一般註冊帳號在任何環境都不得豁免。
     violation: 不符合豁免條件卻跳過第二因子時拒絕。
     source: FR3.3
   - id: BR3.4

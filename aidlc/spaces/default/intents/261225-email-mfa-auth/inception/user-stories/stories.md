@@ -170,9 +170,9 @@ INVEST：登入挑戰是同一目標；錯誤可在同一挑戰內重試。
 - AC3.2.4 Given 已核准且完成第二因子的帳號，When 自動化走完登入，Then 可斷言進入已登入狀態。
 - AC3.2.5 Given 第二因子挑戰尚未完成且中間狀態已逾時，When 再送出挑戰，Then 須重新開始登入。
 
-### US3.3 僅本機不安全預設帳號可維持單因子
+### US3.3 bootstrap admin 維持單因子，demo 僅本機豁免
 
-身為一般登入者，我想確定只有本機允許的 bootstrap 與 demo 帳號能跳過第二因子，以便 staging 上的一般帳號不會被豁免。
+身為一般登入者，我想確定只有 bootstrap `admin` 能在任何環境跳過信箱與第二因子，demo 帳號只在本機豁免，以便 staging 上的一般帳號不會被豁免。
 
 優先序：Must Have
 
@@ -184,8 +184,8 @@ INVEST：豁免範圍獨立可測。
 
 驗收：
 
-- AC3.3.1 Given 本機環境且現行不安全預設開關允許，When 使用 bootstrap `admin` 或 `ALLOW_INSECURE_DEFAULT_PERSONAS` 種下的 demo persona 登入，Then 可維持單因子。
-- AC3.3.2 Given staging，或未開這些開關的環境，When 任何帳號登入，Then 不得套用 US3.3 的豁免。
+- AC3.3.1 Given bootstrap `admin`，When 以 `username`＋密碼登入，Then 任何環境都可維持單因子，且不必綁定信箱。本機環境且現行不安全預設開關允許時，`ALLOW_INSECURE_DEFAULT_PERSONAS` 種下的 demo persona 也可維持單因子。
+- AC3.3.2 Given staging，When 非 `admin` 的帳號登入，Then 不得套用 US3.3 的豁免。
 - AC3.3.3 Given 一般已註冊帳號，When 在任何環境登入，Then 不得因為本機開關而跳過第二因子。
 
 ---

@@ -221,7 +221,7 @@ paths:
           description: 憑證無效或過期
 ```
 
-本機豁免僅適用需求 FR3.3 的 bootstrap 與 demo 帳號：此時 `login` 可直接 `next=session`。一般帳號不得走這條。
+bootstrap `admin` 在任何環境走 FR3.3 豁免：`login` 可直接 `next=session`。demo 帳號僅本機豁免。一般帳號不得走這條。
 
 ## 契約 2：完整登入後的 `/me`
 

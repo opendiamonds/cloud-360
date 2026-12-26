@@ -39,7 +39,7 @@
 | D-7 | 驗證信與重設信的連結原點是 `AUTH_CALLBACK_ORIGIN`。本機預設 `http://localhost:5173`；staging 由 `deploy/render-env.sh` 寫成 `https://cloud360.danniel.cc`。回呼 URL 必須列入 Google／Supabase 允許清單。 |
 | D-8 | CI 與單元測試不得對真實郵件供應商、真實 Google 或真實 TOTP 時窗發請求；這些路徑走 stub。真實寄信、真實 Google 登入、真實驗證器 TOTP 與 NFR9.1 的時窗前後各 1 步，屬 `tcms-test-cases` 的「只能手動」桶。 |
 
-領域設計草稿與本檔的對應：草稿 ADR-001／005／006／007／008／009 的模組邊界、users 欄位、挑戰狀態、過渡期密碼、username 顯示、本機豁免，仍有效，細節見該檔；本檔鎖定的是會跨 intent 生效的外部依賴與認證邊界（D-1～D-8）。
+領域設計草稿與本檔的對應：草稿 ADR-001／005／006／007／008／009 的模組邊界、users 欄位、挑戰狀態、過渡期密碼、username 顯示仍有效；ADR-009 的豁免範圍已改為 bootstrap `admin` 任何環境單因子，細節見該檔。本檔鎖定的是會跨 intent 生效的外部依賴與認證邊界（D-1～D-8）。
 
 ## Consequences
 
