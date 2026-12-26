@@ -16,8 +16,11 @@ import { newWorkId } from '../utils/workId';
 import { isNewDiagramHandoff } from '../projects/workspaceHandoff';
 import { useBrainAssistant } from '../brain/brainAssistant';
 import { useBrainSession } from '../brain/brainSession';
+import { useBrainDiagramSaved } from '../brain/useBrainDiagramSaved';
 import { useWorkspaceTargetSync } from '../brain/useWorkspaceTargetSync';
 import { ContextBar } from '../components/brain/ContextBar';
+import { CanvasUpdateNotice } from '../components/brain/CanvasUpdateNotice';
+import type { CanvasUpdateState } from '../components/brain/CanvasUpdateNotice';
 import { SyncNotice } from '../components/brain/SyncNotice';
 import { WorkspaceBrainPanel } from '../components/brain/WorkspaceBrainPanel';
 import type { components } from '../types/api';
@@ -49,6 +52,16 @@ type ToastState = {
 
 /** 畫面上的對話屬於哪張圖（`null` 為未存檔的工作），以及是否讀完（BR4.3）。 */
 type ChatState = { status: ChatStatus; diagramId: number | null };
+
+/** 舊資料的圖可能以 URL 編碼儲存。 */
+const decodeDiagramXml = (raw: string): string => {
+  if (!/^%3c/i.test(raw)) return raw;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+};
 
 const SWITCH_REASON_ID = 'workspace-switch-reason';
 
@@ -179,6 +192,21 @@ export const WorkspacePage = () => {
   const deletedDiagramIdRef = useRef<number | null>(null);
   /** 換圖期間保留原本那份對話；新的圖讀不到時還原。 */
   const chatBeforeSwitchRef = useRef<{ messages: Message[]; diagramId: number | null } | null>(null);
+  /** 伺服器上這張圖最後已知的內容；重讀後不同，才是大腦真的改了這張圖。 */
+  const serverXmlRef = useRef('');
+  /** 畫布現況，供非同步流程在等待之後讀取。 */
+  const canvasStateRef = useRef({ xml, saveStatus });
+  /** 大腦的新版與畫布還沒決定留下哪一份之前，不自動儲存，以免蓋掉新版。 */
+  const holdAutosaveRef = useRef(false);
+  /** 大腦改圖期間使用者也改過；即使已自動儲存，也要先問再換掉畫布。 */
+  const editedWhileBrainWorksRef = useRef(false);
+  const [canvasUpdate, setCanvasUpdate] = useState<CanvasUpdateState | null>(null);
+  const [loadingBrainVersion, setLoadingBrainVersion] = useState(false);
+  const brainDesigning = brain.workItems.some(
+    (item) =>
+      item.capability === 'architecture-design' &&
+      (item.status === '處理中' || item.status === '等待中'),
+  );
   /** 離開頁面後，產圖結果只存圖、不寫對話（BR4.6）。 */
   const mountedRef = useRef(true);
 
@@ -196,6 +224,22 @@ export const WorkspacePage = () => {
   useEffect(() => {
     diagramsRef.current = diagrams;
   }, [diagrams]);
+
+  useEffect(() => {
+    canvasStateRef.current = { xml, saveStatus };
+  }, [xml, saveStatus]);
+
+  useEffect(() => {
+    if (brainDesigning) editedWhileBrainWorksRef.current = false;
+  }, [brainDesigning]);
+
+  /** 畫布與伺服器已一致（或換成另一份工作）：清掉提示並恢復自動儲存。 */
+  const resetCanvasUpdate = (serverXml: string) => {
+    serverXmlRef.current = serverXml;
+    holdAutosaveRef.current = false;
+    editedWhileBrainWorksRef.current = false;
+    setCanvasUpdate(null);
+  };
 
   const authHeaders = useCallback(
     () => ({
@@ -278,6 +322,7 @@ export const WorkspacePage = () => {
     chatBeforeSwitchRef.current = null;
     currentDiagramIdRef.current = null;
     setXml('');
+    resetCanvasUpdate('');
     setCurrentDiagramId(null);
     setIsShared(false);
     setSaveStatus('no-file');
@@ -305,6 +350,7 @@ export const WorkspacePage = () => {
         setSaveStatus('unsaved');
         return false;
       }
+      if (diagramId === currentDiagramIdRef.current) serverXmlRef.current = xmlData;
       fetchDiagrams();
       setSaveStatus('saved');
       return true;
@@ -328,6 +374,8 @@ export const WorkspacePage = () => {
     }
 
     setSaveStatus('unsaved');
+    if (brainDesigning) editedWhileBrainWorksRef.current = true;
+    if (holdAutosaveRef.current) return;
     if (canvasAutosaveTimer.current) {
       clearTimeout(canvasAutosaveTimer.current);
     }
@@ -335,6 +383,84 @@ export const WorkspacePage = () => {
       void autosaveDiagramXml(diagramId, savedXml);
     }, 1200);
   };
+
+  /** 大腦存過圖：重讀目前的圖，有變才更新畫布；使用者也改過時改為詢問。`force` 為使用者選了「載入新版」。 */
+  const refreshFromBrain = async (force: boolean) => {
+    const diagramId = currentDiagramIdRef.current;
+    if (diagramId === null) return;
+    holdAutosaveRef.current = true;
+    if (canvasAutosaveTimer.current) clearTimeout(canvasAutosaveTimer.current);
+    let latest: string | null = null;
+    try {
+      const response = await fetch(`${API_COLLAB}/diagrams/${diagramId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (response.ok) latest = decodeDiagramXml((await response.json()).xml_data || '');
+    } catch (err) {
+      console.error('Failed to refresh diagram', err);
+    }
+    // 已換成別張圖時不套用；換圖失敗而留在原圖時仍要更新。
+    if (diagramId !== currentDiagramIdRef.current || !mountedRef.current) return;
+    if (latest === null) {
+      setCanvasUpdate((prev) => prev ?? 'failed');
+      return;
+    }
+    const canvas = canvasStateRef.current;
+    if (!force && latest === serverXmlRef.current) {
+      // 大腦沒有改到這張圖：補上剛才暫停的自動儲存。
+      holdAutosaveRef.current = canvasUpdate !== null;
+      if (!holdAutosaveRef.current && canvas.saveStatus === 'unsaved' && canEditArch) {
+        void autosaveDiagramXml(diagramId, canvas.xml);
+      }
+      return;
+    }
+    const edited =
+      canvas.xml !== latest &&
+      (editedWhileBrainWorksRef.current || isCanvasDirty(canvas.saveStatus, canvas.xml));
+    if (edited && !force) {
+      setCanvasUpdate('conflict');
+      setSaveStatus('unsaved');
+      return;
+    }
+    setXml(latest);
+    setSaveStatus('saved');
+    resetCanvasUpdate(latest);
+    brain.announce('畫布已更新為大腦改好的架構圖');
+    void fetchDiagrams();
+  };
+
+  useBrainDiagramSaved(brain.workItems, () => void refreshFromBrain(false));
+
+  const settleCanvasUpdate = async (keepMine: boolean) => {
+    const diagramId = currentDiagramIdRef.current;
+    if (diagramId === null) return;
+    setLoadingBrainVersion(true);
+    try {
+      if (!keepMine) {
+        await refreshFromBrain(true);
+        return;
+      }
+      const seq = openSeqRef.current;
+      const mine = canvasStateRef.current.xml;
+      const saved = await autosaveDiagramXml(diagramId, mine);
+      if (seq !== openSeqRef.current) return;
+      if (saved) resetCanvasUpdate(mine);
+      else showToast('儲存架構圖失敗', 'error', { autoDismissMs: 4000 });
+    } finally {
+      setLoadingBrainVersion(false);
+    }
+  };
+
+  /** 還沒選擇留下哪一份時，離開或評核會蓋掉其中一份，先請使用者選。 */
+  const mustSettleCanvas = () => {
+    if (canvasUpdate === null) return false;
+    showToast('請先選擇要留下哪一份架構圖', 'error', { autoDismissMs: 4000 });
+    return true;
+  };
+
+  const confirmLeavingCanvas = () =>
+    canvasUpdate === null ||
+    window.confirm('你對這張圖的修改還沒有儲存，換圖後就會消失。確定要換嗎？');
 
   const showComingSoon = (feature: string) => {
     setToast({
@@ -369,6 +495,7 @@ export const WorkspacePage = () => {
         const startNew = startNewDiagramRef.current;
         if (data.diagram && !startNew) {
           setXml(data.diagram.xml_data || '');
+          serverXmlRef.current = decodeDiagramXml(data.diagram.xml_data || '');
           markBrainOrigin('bootstrap');
           setCurrentDiagramId(data.diagram.id);
           openedDiagramId = data.diagram.id;
@@ -470,18 +597,12 @@ export const WorkspacePage = () => {
         const data = await response.json();
         if (superseded()) return;
         if (data.xml_data !== undefined && data.id !== deletedDiagramIdRef.current) {
-          let loadedXml = data.xml_data || '';
-          if (loadedXml.startsWith('%3C') || loadedXml.startsWith('%3c')) {
-            try {
-              loadedXml = decodeURIComponent(loadedXml);
-            } catch {
-              // ignore
-            }
-          }
+          const loadedXml = decodeDiagramXml(data.xml_data || '');
           opened = true;
           pendingOpenRef.current = null;
           chatBeforeSwitchRef.current = null;
           setXml(loadedXml);
+          resetCanvasUpdate(loadedXml);
           brainSync.markOrigin('user');
           currentDiagramIdRef.current = data.id;
           setCurrentDiagramId(data.id);
@@ -513,7 +634,7 @@ export const WorkspacePage = () => {
       showToast('僅檢視／審核權限無法建立架構圖', 'error', { autoDismissMs: 4000 });
       return;
     }
-    if (isGenerating) return;
+    if (isGenerating || !confirmLeavingCanvas()) return;
     startBlankWork();
     await setLastOpened(null);
   };
@@ -579,6 +700,7 @@ export const WorkspacePage = () => {
       return;
     }
 
+    if (mustSettleCanvas()) return;
     let diagramId = currentDiagramIdRef.current;
     if (!diagramId) {
       if (!xml) {
@@ -608,7 +730,7 @@ export const WorkspacePage = () => {
   };
 
   const openTerraform = async () => {
-    if (!canViewD1) return;
+    if (!canViewD1 || mustSettleCanvas()) return;
     let diagramId = currentDiagramIdRef.current;
     if (!diagramId) {
       if (!xml || !canEditArch) {
@@ -960,7 +1082,10 @@ export const WorkspacePage = () => {
         if (!(await autosaveDiagramXml(currentDiagramId, EMPTY_DIAGRAM_XML))) {
           throw new Error('Failed to clear diagram');
         }
-        if (seq === openSeqRef.current) setXml(EMPTY_DIAGRAM_XML);
+        if (seq === openSeqRef.current) {
+          setXml(EMPTY_DIAGRAM_XML);
+          resetCanvasUpdate(EMPTY_DIAGRAM_XML);
+        }
         showToast('已全部重置', 'success', {
           hint: '畫布與對話已清空。',
           autoDismissMs: 3000,
@@ -1021,6 +1146,7 @@ export const WorkspacePage = () => {
             autoDismissMs: 3000,
           });
           setSaveStatus('saved');
+          if (seq === openSeqRef.current) resetCanvasUpdate(currentXml);
           fetchDiagrams();
           if (chatBelongsTo(id)) await persistChat(id, messages);
           return id;
@@ -1062,6 +1188,7 @@ export const WorkspacePage = () => {
         if (stillCurrent) {
           setCurrentDiagramId(data.id);
           currentDiagramIdRef.current = data.id;
+          resetCanvasUpdate(currentXml);
           setChat((prev) => (prev.diagramId === null ? { ...prev, diagramId: data.id } : prev));
           setSaveStatus('saved');
         }
@@ -1129,6 +1256,14 @@ export const WorkspacePage = () => {
       <>
         <ContextBar sharingToggle />
         <SyncNotice sync={brainSync} />
+        {canvasUpdate !== null && (
+          <CanvasUpdateNotice
+            state={canvasUpdate}
+            busy={loadingBrainVersion}
+            onLoad={() => void settleCanvasUpdate(false)}
+            onKeep={() => void settleCanvasUpdate(true)}
+          />
+        )}
       </>
     )}
     <div className="relative flex flex-1 min-h-0 w-full overflow-hidden">
@@ -1355,7 +1490,9 @@ export const WorkspacePage = () => {
               disabled={isGenerating}
               aria-describedby={switchDescribedBy}
               value={currentDiagramId || ''}
-              onChange={(e) => handleLoadDiagram(Number(e.target.value))}
+              onChange={(e) => {
+                if (confirmLeavingCanvas()) void handleLoadDiagram(Number(e.target.value));
+              }}
             >
               <option value="" disabled>
                 {bootstrapDone
