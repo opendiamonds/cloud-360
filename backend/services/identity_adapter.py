@@ -65,6 +65,8 @@ class IdentityAdapter(Protocol):
 
     def enroll_totp(self, supabase_user_id: str, email: str) -> TotpEnroll: ...
 
+    def has_verified_totp(self, supabase_user_id: str) -> bool: ...
+
     def verify_totp(self, supabase_user_id: str, totp: str) -> bool: ...
 
     def update_password(self, supabase_user_id: str, password: str) -> None: ...
@@ -82,6 +84,7 @@ class StubIdentityAdapter:
         self.totp_ok = True
         self.google_user: Optional[IdentityUser] = None
         self.fail_external = False
+        self.verified_totp_users: set[str] = set()
 
     def _guard(self) -> None:
         if self.fail_external:
@@ -124,6 +127,10 @@ class StubIdentityAdapter:
             otpauth_url=cloud360_otpauth_url(email, secret),
             qr_svg="",
         )
+
+    def has_verified_totp(self, supabase_user_id: str) -> bool:
+        self._guard()
+        return supabase_user_id in self.verified_totp_users
 
     def verify_totp(self, supabase_user_id: str, totp: str) -> bool:
         self._guard()
@@ -318,6 +325,14 @@ class HttpIdentityAdapter:
             return data
         rows = data.get("factors") or data.get("totp") or []
         return rows if isinstance(rows, list) else []
+
+    def has_verified_totp(self, supabase_user_id: str) -> bool:
+        for row in self._factor_rows(supabase_user_id):
+            if str(row.get("factor_type") or row.get("type") or "") == "totp" and str(
+                row.get("status") or ""
+            ) == "verified":
+                return True
+        return False
 
     def _drop_unverified_totp(self, supabase_user_id: str) -> None:
         token = self._user_token(supabase_user_id)
@@ -590,6 +605,12 @@ class GoogleOAuthAdapter:
 
     def enroll_totp(self, supabase_user_id: str, email: str) -> TotpEnroll:
         return self.inner.enroll_totp(supabase_user_id, email)
+
+    def has_verified_totp(self, supabase_user_id: str) -> bool:
+        checker = getattr(self.inner, "has_verified_totp", None)
+        if callable(checker):
+            return bool(checker(supabase_user_id))
+        return False
 
     def verify_totp(self, supabase_user_id: str, totp: str) -> bool:
         return self.inner.verify_totp(supabase_user_id, totp)

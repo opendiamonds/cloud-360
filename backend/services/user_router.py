@@ -208,8 +208,8 @@ class ResetPasswordResponse(BaseModel):
 class EnrollStartResponse(BaseModel):
     next: str
     challenge_id: str
-    secret: str
-    otpauth_url: str
+    secret: str = ""
+    otpauth_url: str = ""
     qr_svg: str = ""
     mfa_enabled: bool = False
 

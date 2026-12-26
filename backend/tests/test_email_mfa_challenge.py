@@ -410,6 +410,7 @@ class ChallengeMfaTest(EmailMfaHarness, unittest.TestCase):
         @step 清空轉接記憶體後送正確 totp | 200
         @pass 綁定完成且回應無 access_token
         @story US3.1
+        @note 回歸：後端重載後，驗證器上的正確六位數被畫面拒絕。畫面預設錯誤文字為「驗證碼不正確或已過期」。根因是身分工作階段只放在行程記憶體，重載後核對失敗被對成錯誤碼。既有 stub 測試在同一行程內跑完，重載不會發生，所以自動化層沒抓到這條真實路徑。
         """
         adapter = _SessionBoundStub()
         set_identity_adapter(adapter)
@@ -495,3 +496,96 @@ class ChallengeMfaTest(EmailMfaHarness, unittest.TestCase):
         self.assertIn("請重新登入", confirm.json()["detail"])
         self.db.refresh(row)
         self.assertEqual(int(row.failed_attempts or 0), 0)
+
+    def test_existing_verified_totp_skips_enroll(self):
+        """
+        @purpose 身分服務上已有已驗證 TOTP 時，本庫即使尚未標記 MFA 也走挑戰而不是再次綁定
+        @api POST /api/auth/login -> 200 | next=challenge
+        @api POST /api/auth/mfa/challenge -> 200 | next=session
+        @given 同一信箱已在共用身分服務綁定 TOTP，但本庫 mfa_enabled 仍為 false
+        @step 信箱密碼登入 | 200 且 next=challenge，不得 next=enroll
+        @step 送正確 totp | 200 且核發 session，並把 mfa_enabled 標成 true
+        @pass 不再呼叫 enroll；畫面不會出現「身分服務暫時無法使用」
+        @story US3.2
+        @note 回歸：本機與 staging 共用同一個 Supabase 專案。本機綁定後，staging 資料庫沒有 mfa_enabled，
+              再次 enroll 會被身分服務拒絕，畫面顯示「身分服務暫時無法使用」。既有測試各自使用乾淨 stub，沒有跨庫已綁定因子。
+        """
+        user = self.seed_bound_user(
+            mfa_enabled=False, username="sharedmfa", email="sharedmfa@example.test"
+        )
+        stub_identity_adapter().verified_totp_users.add(user.supabase_user_id)
+        login = self.client.post(
+            "/api/auth/login",
+            json={"email": user.email, "password": "secret1"},
+        )
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(login.json()["next"], "challenge")
+        cid = login.json()["challenge_id"]
+        done = self.client.post(
+            "/api/auth/mfa/challenge",
+            json={"challenge_id": cid, "totp": "123456"},
+        )
+        self.assertEqual(done.status_code, 200)
+        self.assertEqual(done.json()["next"], "session")
+        self.assertTrue(done.json()["access_token"])
+        self.db.refresh(user)
+        self.assertTrue(user.mfa_enabled)
+
+    def test_enroll_start_redirects_when_totp_already_verified(self):
+        """
+        @purpose 綁定開始時若發現身分服務已有已驗證 TOTP，改回挑戰而不是 503
+        @api POST /api/auth/mfa/enroll -> 200 | next=challenge
+        @given 登入當下尚未看到已驗證因子，綁定開始前因子已存在
+        @step 登入取得 enroll 挑戰 | next=enroll
+        @step 將該身分標成已驗證 TOTP 後呼叫 enroll | 200 且 next=challenge
+        @pass 回應不含新密鑰，後續可用挑戰送 TOTP
+        @story US3.1
+        @note 回歸：staging 上 Gmail 登入後進入綁定頁，POST /api/auth/mfa/enroll 回 503，
+              畫面逐字顯示「身分服務暫時無法使用」。根因是共用 Supabase 使用者已有 Cloud-360 TOTP，再次 enroll 被拒。
+        """
+        user = self.seed_bound_user(
+            mfa_enabled=False, username="latebind", email="latebind@example.test"
+        )
+        login = self.client.post(
+            "/api/auth/login",
+            json={"email": user.email, "password": "secret1"},
+        )
+        self.assertEqual(login.json()["next"], "enroll")
+        cid = login.json()["challenge_id"]
+        stub_identity_adapter().verified_totp_users.add(user.supabase_user_id)
+        start = self.client.post("/api/auth/mfa/enroll", json={"challenge_id": cid})
+        self.assertEqual(start.status_code, 200)
+        body = start.json()
+        self.assertEqual(body["next"], "challenge")
+        self.assertEqual(body["challenge_id"], cid)
+        self.assertEqual(body["secret"], "")
+        challenge = self.client.post(
+            "/api/auth/mfa/challenge",
+            json={"challenge_id": cid, "totp": "123456"},
+        )
+        self.assertEqual(challenge.status_code, 200)
+        self.assertEqual(challenge.json()["next"], "session")
+
+    def test_google_complete_username_uses_existing_totp(self):
+        """
+        @purpose Google 新帳號若身分服務已綁定 TOTP，補完 username 後走挑戰
+        @api POST /api/auth/google/complete-username -> 200 | next=challenge
+        @given stub Google 身分已有已驗證 TOTP
+        @step callback 後補 username | 200 且 next=challenge
+        @pass 不得要求再次掃描綁定
+        @story US1.2
+        """
+        stub_identity_adapter().verified_totp_users.add("stub-google-ok")
+        state = self._google_state()
+        res = self.client.get(
+            f"/api/auth/google/callback?code=ok&state={state}",
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(res.status_code, 200)
+        done = self.client.post(
+            "/api/auth/google/complete-username",
+            json={"challenge_id": res.json()["challenge_id"], "username": "gshared1"},
+        )
+        self.assertEqual(done.status_code, 200)
+        self.assertEqual(done.json()["next"], "challenge")
+        self.assertTrue(done.json()["challenge_id"])

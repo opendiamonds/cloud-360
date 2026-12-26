@@ -255,6 +255,24 @@ def _clear_identity_tokens(challenge: AuthChallenge) -> None:
     challenge.identity_refresh_token = None
 
 
+def _mfa_already_bound(user: User) -> bool:
+    """本庫尚未標記 MFA 時，仍承認身分服務上已驗證的 TOTP。本機與 staging 共用同一個 Supabase 專案。"""
+    if user.mfa_enabled:
+        return True
+    uid = (user.supabase_user_id or "").strip()
+    if not uid:
+        return False
+    adapter = get_identity_adapter()
+    checker = getattr(adapter, "has_verified_totp", None)
+    if not callable(checker):
+        return False
+    try:
+        return bool(checker(uid))
+    except IdentityError as exc:
+        logger.warning("list totp factors failed: %s", exc)
+        raise HTTPException(status_code=503, detail="身分服務暫時無法使用")
+
+
 def _identity_uid(user: Optional[User], challenge: Optional[AuthChallenge] = None) -> str:
     if user is not None and user.supabase_user_id:
         return user.supabase_user_id
@@ -481,10 +499,10 @@ def _establish_mailbox_session(user: User) -> None:
 
 def _verify_challenge_payload(db: Session, user: User) -> dict:
     _establish_mailbox_session(user)
-    purpose = "enroll" if not user.mfa_enabled else "mfa"
+    purpose = "mfa" if _mfa_already_bound(user) else "enroll"
     challenge = open_challenge(db, user=user, purpose=purpose, first_factor="password")
     db.commit()
-    return incomplete_payload(purpose if purpose != "mfa" else "challenge", challenge.id)
+    return incomplete_payload("challenge" if purpose == "mfa" else "enroll", challenge.id)
 
 
 def _resume_consumed_verify_link(db: Session, row: EmailLink) -> dict:
@@ -630,11 +648,11 @@ def login_password(
         db.commit()
         return incomplete_payload("bind_legacy", challenge.id)
 
-    purpose = "mfa" if user.mfa_enabled else "enroll"
+    purpose = "mfa" if _mfa_already_bound(user) else "enroll"
     challenge = open_challenge(db, user=user, purpose=purpose, first_factor=first_factor)
     audit(db, "login_first_factor_ok", user_id=user.id, detail=first_factor)
     db.commit()
-    next_step = "challenge" if user.mfa_enabled else "enroll"
+    next_step = "challenge" if purpose == "mfa" else "enroll"
     return incomplete_payload(next_step, challenge.id)
 
 
@@ -701,10 +719,10 @@ def google_callback(
     if mfa_exempt(user):
         db.commit()
         return session_payload(user)
-    purpose = "mfa" if user.mfa_enabled else "enroll"
+    purpose = "mfa" if _mfa_already_bound(user) else "enroll"
     challenge = open_challenge(db, user=user, purpose=purpose, first_factor="google")
     db.commit()
-    return incomplete_payload("challenge" if user.mfa_enabled else "enroll", challenge.id)
+    return incomplete_payload("challenge" if purpose == "mfa" else "enroll", challenge.id)
 
 
 def complete_username(db: Session, challenge_id: str, username: str) -> dict:
@@ -732,27 +750,39 @@ def complete_username(db: Session, challenge_id: str, username: str) -> dict:
     db.flush()
     db.add(RoleAuthorizationRequest(user_id=user.id, requested_role="Developer", status="pending"))
     challenge.status = "completed"
-    nxt = open_challenge(db, user=user, purpose="enroll", first_factor="google")
+    purpose = "mfa" if _mfa_already_bound(user) else "enroll"
+    nxt = open_challenge(db, user=user, purpose=purpose, first_factor="google")
     if not nxt.identity_access_token and challenge.identity_access_token:
         nxt.identity_access_token = challenge.identity_access_token
         nxt.identity_refresh_token = challenge.identity_refresh_token
     _clear_identity_tokens(challenge)
     db.commit()
-    return incomplete_payload("enroll", nxt.id)
+    return incomplete_payload("challenge" if purpose == "mfa" else "enroll", nxt.id)
 
 
 def start_enroll(db: Session, challenge_id: str) -> dict:
     challenge = load_open_challenge(db, challenge_id)
+    user = None
+    if challenge.user_id:
+        user = db.query(User).filter(User.id == challenge.user_id).first()
+    if challenge.purpose == "mfa" or (user is not None and _mfa_already_bound(user)):
+        if user is None:
+            raise HTTPException(status_code=400, detail="挑戰狀態不符")
+        challenge.purpose = "mfa"
+        db.commit()
+        return {
+            "next": "challenge",
+            "challenge_id": challenge.id,
+            "secret": "",
+            "otpauth_url": "",
+            "qr_svg": "",
+            "mfa_enabled": True,
+        }
     if challenge.purpose not in {"enroll", "bind_legacy"}:
-        if challenge.user_id:
-            user = db.query(User).filter(User.id == challenge.user_id).first()
-            if user and not user.mfa_enabled:
-                challenge.purpose = "enroll"
-            else:
-                raise HTTPException(status_code=400, detail="挑戰狀態不符")
+        if user is not None and not user.mfa_enabled:
+            challenge.purpose = "enroll"
         else:
             raise HTTPException(status_code=400, detail="挑戰狀態不符")
-    user = db.query(User).filter(User.id == challenge.user_id).first()
     if user is None:
         raise HTTPException(status_code=400, detail="挑戰狀態不符")
     adapter = get_identity_adapter()
@@ -771,7 +801,8 @@ def start_enroll(db: Session, challenge_id: str) -> dict:
         }
     try:
         enrolled = adapter.enroll_totp(uid, email)
-    except IdentityError:
+    except IdentityError as exc:
+        logger.warning("totp enroll failed: %s", exc)
         raise HTTPException(status_code=503, detail="身分服務暫時無法使用")
     challenge.enroll_secret = enrolled.secret
     challenge.purpose = "enroll"
@@ -909,6 +940,7 @@ def submit_challenge(
 
     challenge.status = "completed"
     _clear_identity_tokens(challenge)
+    user.mfa_enabled = True
     from services.activity import record_activity
 
     record_activity(db, user)

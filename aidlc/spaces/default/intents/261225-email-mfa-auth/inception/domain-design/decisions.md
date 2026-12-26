@@ -3,6 +3,8 @@
 上游：`requirements.md`、`stories.md`、`architecture.md`、`component-inventory.md`、`team-practices.md`。
 作答見 `domain-design-questions.md`。
 
+本檔的 ADR-001～ADR-009 是領域設計站的**局部編號草稿**，不是 repo 慣例要求的全域 ADR。跨 intent 生效的認證架構決策見 [`../decisions/0026-supabase-auth-mfa-and-cloud360-jwt.md`](../decisions/0026-supabase-auth-mfa-and-cloud360-jwt.md)。
+
 ## ADR-001: 身分與工作階段維持一塊
 
 - **Context** — 現行登入、註冊、`/me` 在 `user_router`，JWT 在 `auth`。這次多了信箱、Google、第二因子與 Supabase 對應。若拆成多塊，挑戰狀態與使用者列容易分屬兩個擁有者。
