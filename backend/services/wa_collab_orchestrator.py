@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 from models import ArchitectureReview, User, UserDiagram
 from services.collab_suggestions import build_optimize_suggestions_summary
 from services.design_agent import run_design_agent
+from services.design_conversation import DesignContext
+from services.error_labels import current_error_label
 from services.progress_channel import DuplicateChannelKey, ProgressChannel
 from services.review_agent import (
     fallback_suggestions_from_findings,
@@ -75,25 +77,31 @@ async def _remap_design_events(
     current_xml: Optional[str],
     *,
     round_no: int,
+    design_context: DesignContext,
 ) -> AsyncIterator[dict[str, Any]]:
     """執行 Design Agent，將 xml → xml_preview，message 加上 speaker=design。"""
     last_xml: Optional[str] = None
-    # U22：這個呼叫點原本完全不傳進度鍵，所以 A1↔A3 共編的兩輪產圖與其他併發
-    # 請求共用同一個模組層佇列。鍵必須 per-request 且來自密碼學安全隨機源
-    # （SEC-1）；本函式每輪各自鑄造一個，兩輪的事件因此也互不混淆。
-    # 注意：這裡**只**補進度鍵。這個呼叫點同時還有一個不傳 thread_id 的缺陷
-    # （使所有共編使用者共用 "default-thread" 的對話記憶），那是 FR13.4、是
-    # 對話記憶的共用而非事件錯送，**刻意不在本單元夾帶**那個分區語意決定。
+    # 進度鍵必須 per-request 且來自密碼學安全隨機源（SEC-1）；本函式每輪各自
+    # 鑄造一個，兩輪的事件因此也互不混淆。
     request_key = secrets.token_urlsafe(32)
     try:
         ProgressChannel.open(request_key)
     except DuplicateChannelKey:
         # 固定訊息，不含例外原文也不含鍵（BR3.1／SEC-2）。
-        logger.exception("進度通道的鍵重複，無法開始第 %s 輪 Design", round_no)
+        logger.error(
+            "進度通道的鍵重複，無法開始第 %s 輪 Design error=%s",
+            round_no,
+            current_error_label(),
+        )
         yield {"type": "error", "content": "系統忙碌中，請稍後再試。"}
         return
     try:
-        async for event in run_design_agent(messages, current_xml, request_key=request_key):
+        async for event in run_design_agent(
+            messages,
+            current_xml,
+            request_key=request_key,
+            design_context=design_context,
+        ):
             et = event.get("type")
             if et == "message":
                 yield {
@@ -159,8 +167,8 @@ async def _review_speak(
                 "content": chunk,
                 "round": round_no,
             }
-    except Exception as e:
-        logger.warning("review speak fallback: %s", e)
+    except Exception:
+        logger.warning("review speak fallback error=%s", current_error_label())
         text = fallback_suggestions_from_findings(score_payload.get("findings"))
         text = (
             f"目前有 {hr} 項 HIGH_RISK，lens 總分 {score_now}。"
@@ -317,7 +325,7 @@ def _persist_review(
         db.refresh(row)
         return row.id
     except Exception:
-        logger.exception("persist collab review failed")
+        logger.error("persist collab review failed error=%s", current_error_label())
         db.rollback()
         return None
 
@@ -333,9 +341,13 @@ async def run_wa_collab(
     persist_review: bool = True,
     baseline_findings: Optional[list[dict[str, Any]]] = None,
     baseline_overall_score: Optional[float] = None,
+    design_context: DesignContext,
 ) -> AsyncIterator[dict[str, Any]]:
     """
     雙 agent 協作主流程。yield SSE 事件（見 FD）。
+
+    兩輪使用同一個設計脈絡；第 1 輪的設計說明放進第 2 輪的前文，只存在於本次
+    請求（BR2.2）。
     """
     yield {
         "type": "progress",
@@ -344,8 +356,13 @@ async def run_wa_collab(
 
     # —— Round 1：Design 產圖／改圖 ——
     xml_r1: Optional[str] = None
+    design_texts: list[str] = []
     first_event = True
-    async for ev in _remap_design_events(messages, current_xml, round_no=1):
+    async for ev in _remap_design_events(
+        messages, current_xml, round_no=1, design_context=design_context
+    ):
+        if ev.get("type") == "message":
+            design_texts.append(ev["content"])
         if ev.get("type") == "_internal_xml":
             xml_r1 = ev.get("content")
             continue
@@ -412,9 +429,9 @@ async def run_wa_collab(
     }
     try:
         score1 = await score_xml(db, xml_r1, provider=resolved_provider)
-    except Exception as e:
-        logger.exception("score round1 failed")
-        yield {"type": "error", "content": f"評核失敗：{e}"}
+    except Exception:
+        logger.error("score round1 failed error=%s", current_error_label())
+        yield {"type": "error", "content": "評核失敗，請稍後再試。"}
         return
 
     yield _score_event(score1, 1, resolved_provider)
@@ -488,13 +505,19 @@ async def run_wa_collab(
         f"請務必保留原本 AZ 與 Subnet 內主要運算節點的 (x, y) 座標，"
         f"新增的輔助元件（如 CloudWatch, SNS, IAM）請依規範放置在左右兩側外掛槽位（CloudWatch/SNS 置於右側 x=1060；IAM/S3 置於左側 x=80），嚴禁改動既有節點位置造成重疊。"
     )
-    round2_messages = list(messages) + [
+    round2_messages = list(messages)
+    design_text = "\n".join(design_texts).strip()
+    if design_text:
+        round2_messages.append({"role": "assistant", "content": design_text})
+    round2_messages += [
         {"role": "assistant", "content": review_text or "（Review 無文字）"},
         {"role": "user", "content": revise_msg},
     ]
 
     xml_r2: Optional[str] = None
-    async for ev in _remap_design_events(round2_messages, best_xml, round_no=2):
+    async for ev in _remap_design_events(
+        round2_messages, best_xml, round_no=2, design_context=design_context
+    ):
         if ev.get("type") == "_internal_xml":
             xml_r2 = ev.get("content")
             continue
@@ -524,11 +547,11 @@ async def run_wa_collab(
                     if ev.get("type") == "_internal_review_text":
                         continue
                     yield ev
-        except Exception as e:
-            logger.exception("score round2 failed")
+        except Exception:
+            logger.error("score round2 failed error=%s", current_error_label())
             yield {
                 "type": "progress",
-                "content": f"第 2 輪評核失敗，沿用第 1 輪分數：{e}",
+                "content": "第 2 輪評核失敗，沿用第 1 輪分數。",
             }
 
     status = "passed" if best_score.get("passed") else "failed"

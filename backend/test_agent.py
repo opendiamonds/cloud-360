@@ -4,6 +4,7 @@ import secrets
 import sys
 
 from services.design_agent import run_design_agent
+from services.design_conversation import DesignContext, DesignTarget
 from services.progress_channel import DuplicateChannelKey, ProgressChannel
 
 async def main():
@@ -18,9 +19,14 @@ async def main():
         print("警告: 尚未設定 OPENROUTER_API_KEY，您可能需要先在 backend/.env 或終端機中設定它！")
         return
 
-    # Use a dummy thread ID to test MemorySaver
-    thread_id = "cli-test-thread-001"
-    
+    # 前文由下面的 messages 提供；設計代理本身不保留對話。
+    design_context = DesignContext(
+        user_id=0,
+        target=DesignTarget.for_work("cli-test-0001"),
+        entry="dialog",
+        include_utterances=False,
+    )
+
     messages = []
     
     while True:
@@ -37,7 +43,7 @@ async def main():
             
         messages.append({"role": "user", "content": user_input})
         
-        print(f"\nAgent (Thread: {thread_id})> ", end="", flush=True)
+        print("\nAgent> ", end="", flush=True)
         
         # U22：進度通道的鍵。per-request、來自密碼學安全隨機源（SEC-1）——
         # 這支 CLI 與另外兩個呼叫點用同一條規則，刻意不因為它是測試工具就用
@@ -49,11 +55,13 @@ async def main():
             print("\n[錯誤] 進度通道的鍵重複，請重試。")
             continue
 
+        replies = []
         try:
             async for event in run_design_agent(
-                messages, thread_id=thread_id, request_key=request_key
+                messages, request_key=request_key, design_context=design_context
             ):
                 if event["type"] == "message":
+                    replies.append(event["content"])
                     print(event["content"], end="", flush=True)
                 elif event["type"] == "progress":
                     print(f"\n[進度] {event['content']}", end="", flush=True)
@@ -62,6 +70,8 @@ async def main():
                 elif event["type"] == "error":
                     print(f"\n[錯誤] {event['content']}", end="", flush=True)
             print()
+            if replies:
+                messages.append({"role": "assistant", "content": "\n".join(replies)})
 
         except Exception as e:
             print(f"\n[執行例外] {e}")

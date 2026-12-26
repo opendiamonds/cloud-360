@@ -104,12 +104,43 @@
             ],
             "title": "Current Xml"
           },
+          "diagram_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagram Id"
+          },
           "messages": {
             "items": {
               "$ref": "#/components/schemas/Message"
             },
             "title": "Messages",
             "type": "array"
+          },
+          "origin": {
+            "default": "dialog",
+            "enum": [
+              "dialog",
+              "brain"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "work_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Id"
           }
         },
         "required": [
@@ -1825,6 +1856,24 @@
         "title": "OffendersView",
         "type": "object"
       },
+      "PageOutdatedResponse": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "code"
+        ],
+        "title": "PageOutdatedResponse",
+        "type": "object"
+      },
       "PatchAuthorizationRequest": {
         "properties": {
           "requested_role": {
@@ -3002,6 +3051,17 @@
               }
             ],
             "title": "Provider"
+          },
+          "work_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Id"
           }
         },
         "required": [
@@ -3084,7 +3144,7 @@
     },
     "/api/architecture/generate": {
       "post": {
-        "description": "A1 入口：轉發至 Design Agent，以 SSE 串流回傳。\n需具備架構圖生成編輯權（A1／A2／A4）。",
+        "description": "A1 入口：轉發至 Design Agent，以 SSE 串流回傳。\n需具備架構圖生成編輯權（A1／A2／A4），並能讀取指定的架構圖；草稿也可以產圖。",
         "operationId": "chat_and_generate_api_architecture_generate_post",
         "requestBody": {
           "content": {
@@ -3105,15 +3165,18 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "找不到架構圖或無權限"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/PageOutdatedResponse"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "沒有恰好一個格式正確的對象"
           }
         },
         "security": [
@@ -3147,6 +3210,9 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "找不到架構圖或無權限"
+          },
           "409": {
             "description": "草稿不得用於此操作（detail：這張圖還是草稿，請先完成產圖）"
           },
@@ -3154,11 +3220,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/PageOutdatedResponse"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "沒有恰好一個格式正確的對象"
           }
         },
         "security": [

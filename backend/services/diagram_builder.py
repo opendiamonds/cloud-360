@@ -21,6 +21,8 @@ from typing import Any
 
 import httpx
 
+from services.error_labels import current_error_label
+
 logger = logging.getLogger(__name__)
 
 # 進度回呼：用於 SSE progress（例如「正在取得 EC2 圖示」）
@@ -1849,6 +1851,9 @@ def generate_fallback_svg(service_name: str) -> str:
     )
 
 
+_LOGGED_ICON_PROVIDERS = frozenset({"aws", "gcp", "azure", "compound"})
+
+
 async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
     """
     向 n8n webhook 取得服務 SVG。
@@ -1865,7 +1870,11 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
     search_name = _normalise_icon_name(service_name)
     if not search_name:
         search_name = service_name.strip()
-    logger.info("呼叫 n8n 圖示服務: service=%s, search_name=%s, provider=%s", service_name, search_name, provider)
+    # 節點名稱屬於圖的內容，供應商也可能是 AI 自行填寫的文字：日誌只記已知的供應商。
+    log_provider = (provider or "").strip().lower()
+    if log_provider not in _LOGGED_ICON_PROVIDERS:
+        log_provider = "other"
+    logger.info("呼叫 n8n 圖示服務 provider=%s", log_provider)
 
     webhook_url = os.environ.get("N8N_WEBHOOK_URL")
     n8n_user = os.environ.get("N8N_USER")
@@ -1900,9 +1909,8 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
             )
             if response.status_code != 200:
                 logger.warning(
-                    "n8n 取得 %s 圖示（供應商：%s）回應 HTTP %s，改用灰底佔位圖",
-                    service_name,
-                    provider,
+                    "n8n 取得圖示（供應商：%s）回應 HTTP %s，改用灰底佔位圖",
+                    log_provider,
                     response.status_code,
                 )
                 _ICON_CACHE[cache_key] = fallback_svg
@@ -1920,10 +1928,9 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
                     entry = _select_icon_entry(data, search_name)
                     if entry is None:
                         logger.warning(
-                            "n8n 目錄（%d 項）查無 %s（供應商：%s）的圖示，改用灰底佔位圖",
+                            "n8n 目錄（%d 項，供應商：%s）查無圖示，改用灰底佔位圖",
                             len(data),
-                            service_name,
-                            provider,
+                            log_provider,
                         )
                         _ICON_CACHE[cache_key] = fallback_svg
                         return fallback_svg
@@ -1932,9 +1939,8 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
                         _ICON_CACHE[cache_key] = svg
                         return svg
                     logger.warning(
-                        "n8n 目錄項 %r 匹配到 %s，但不含 SVG 內容，改用灰底佔位圖",
-                        entry.get("icon_name") or entry.get("name"),
-                        service_name,
+                        "n8n 目錄項（供應商：%s）不含 SVG 內容，改用灰底佔位圖",
+                        log_provider,
                     )
                     _ICON_CACHE[cache_key] = fallback_svg
                     return fallback_svg
@@ -1951,10 +1957,14 @@ async def fetch_icon_from_n8n(service_name: str, provider: str = "AWS") -> str:
                             _ICON_CACHE[cache_key] = svg
                             return svg
 
-            except Exception as e:
-                logger.warning("解析 n8n 回應失敗: %s", e)
-    except Exception as e:
-        logger.warning("向 n8n 取得 %s 圖示（供應商：%s）失敗: %s", service_name, provider, e)
+            except Exception:
+                logger.warning(
+                    "解析 n8n 回應失敗（供應商：%s） error=%s", log_provider, current_error_label()
+                )
+    except Exception:
+        logger.warning(
+            "向 n8n 取得圖示失敗（供應商：%s） error=%s", log_provider, current_error_label()
+        )
 
     _ICON_CACHE[cache_key] = fallback_svg
     return fallback_svg

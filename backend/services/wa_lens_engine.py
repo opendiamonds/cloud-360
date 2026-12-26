@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 from typing import Any, TypedDict
 
+from services.error_labels import current_error_label
 from services.wa_rule_engine import WEIGHTS, parse_diagram_summary
 
 logger = logging.getLogger("cloud360.wa_lens_engine")
@@ -627,5 +628,5 @@ async def answer_lens_with_agent(
     except RuntimeError:
         raise
     except Exception:
-        logger.exception("lens agent failed; caller should fallback")
+        logger.error("lens agent failed; caller should fallback error=%s", current_error_label())
         raise

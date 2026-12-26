@@ -9,6 +9,10 @@ export interface Message {
   speaker?: 'design' | 'review' | 'system';
 }
 
+export type ChatStatus = 'loading' | 'ready' | 'failed';
+
+const CHAT_STATUS_ID = 'workspace-chat-status';
+
 interface ChatBoxProps {
   messages: Message[];
   onGenerate: (prompt: string) => Promise<void>;
@@ -18,6 +22,13 @@ interface ChatBoxProps {
   onFullReset: () => void;
   isGenerating: boolean;
   progress: string;
+  /** 目前這份工作的對話是否讀完；讀完才能送出與清空 */
+  chatStatus: ChatStatus;
+  onRetryChat: () => void;
+  /** 清空或刪除進行中：暫時不能送出與清空 */
+  busy: boolean;
+  /** 產圖中不能換圖的說明，其元素的 id（顯示在換圖區旁） */
+  generatingReasonId: string;
   /** 無編輯權時唯讀（可看對話、不可送出） */
   canEdit?: boolean;
   /** 有審核權時顯示審核提示（不可編輯時） */
@@ -46,6 +57,10 @@ export const ChatBox = ({
   onFullReset,
   isGenerating,
   progress,
+  chatStatus,
+  onRetryChat,
+  busy,
+  generatingReasonId,
   canEdit = true,
   canReview = false,
   userDisplayName = null,
@@ -57,17 +72,23 @@ export const ChatBox = ({
   const [awaitingOther, setAwaitingOther] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const blocked = isGenerating || busy || chatStatus !== 'ready';
+  const blockedReasonId = isGenerating
+    ? generatingReasonId
+    : chatStatus !== 'ready'
+      ? CHAT_STATUS_ID
+      : undefined;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit || !prompt.trim() || isGenerating) return;
+    if (!canEdit || !prompt.trim() || blocked) return;
     onGenerate(prompt);
     setPrompt('');
     setAwaitingOther(false);
   };
 
   const handlePickOption = (sendText: string, isOther: boolean) => {
-    if (!canEdit || isGenerating) return;
+    if (!canEdit || blocked) return;
     if (isOther) {
       setAwaitingOther(true);
       setPrompt('');
@@ -150,14 +171,18 @@ export const ChatBox = ({
             <>
               <button
                 onClick={onClearChat}
-                className="text-xs font-bold text-brand-600 hover:text-white hover:bg-brand-600 px-2.5 py-1.5 rounded-full border border-brand-100 transition-all duration-300 shadow-sm hover:shadow-brand-500/20"
+                disabled={blocked}
+                aria-describedby={blockedReasonId}
+                className="text-xs font-bold text-brand-600 hover:text-white hover:bg-brand-600 px-2.5 py-1.5 rounded-full border border-brand-100 transition-all duration-300 shadow-sm hover:shadow-brand-500/20 disabled:opacity-40 disabled:pointer-events-none"
                 title="清空此架構圖的對話紀錄（不會刪除架構圖）"
               >
                 清空對話
               </button>
               <button
                 onClick={onFullReset}
-                className="text-xs font-bold text-gray-600 hover:text-white hover:bg-gray-700 px-2.5 py-1.5 rounded-full border border-gray-200 transition-all duration-300"
+                disabled={blocked}
+                aria-describedby={blockedReasonId}
+                className="text-xs font-bold text-gray-600 hover:text-white hover:bg-gray-700 px-2.5 py-1.5 rounded-full border border-gray-200 transition-all duration-300 disabled:opacity-40 disabled:pointer-events-none"
                 title="清空畫布與對話（全部重置）"
               >
                 全部重置
@@ -279,7 +304,7 @@ export const ChatBox = ({
                             key={opt.key}
                             type="button"
                             data-testid={`chat-choice-${opt.key}`}
-                            disabled={!canEdit || isGenerating}
+                            disabled={!canEdit || blocked}
                             onClick={() => handlePickOption(opt.sendText, opt.isOther)}
                             className={`text-left px-3.5 py-2.5 rounded-xl border text-sm font-semibold transition-all ${
                               opt.isOther
@@ -343,6 +368,32 @@ export const ChatBox = ({
               : '僅檢視：無法與 AI 對話或編輯架構圖'}
           </div>
         )}
+        <div data-testid="workspace-chat-composer">
+        {chatStatus === 'loading' && (
+          <p
+            id={CHAT_STATUS_ID}
+            role="status"
+            data-testid="workspace-chat-status"
+            className="mb-3 text-center text-xs font-semibold text-gray-600"
+          >
+            正在讀取這張圖的對話…
+          </p>
+        )}
+        {chatStatus === 'failed' && (
+          <div className="mb-3 flex items-center justify-center gap-3 text-xs font-semibold">
+            <p id={CHAT_STATUS_ID} role="alert" data-testid="workspace-chat-status" className="text-red-700">
+              讀不到這張圖的對話。
+            </p>
+            <button
+              type="button"
+              data-testid="workspace-chat-retry"
+              onClick={onRetryChat}
+              className="px-3 py-1.5 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+            >
+              重試
+            </button>
+          </div>
+        )}
         <form onSubmit={handleSubmit} className="relative group">
           <div className="absolute -inset-0.5 bg-gradient-to-r from-brand-500 to-indigo-500 rounded-2xl opacity-0 group-hover:opacity-20 transition duration-500 blur"></div>
           <div className="relative flex items-end bg-white border border-gray-200/80 rounded-2xl shadow-sm focus-within:ring-2 focus-within:ring-brand-500/20 focus-within:border-brand-500 transition-all duration-300 p-2">
@@ -360,12 +411,16 @@ export const ChatBox = ({
               }
               className="w-full max-h-[120px] pl-3 pr-2 py-2 bg-transparent text-gray-900 text-[14px] resize-none focus:outline-none placeholder:text-gray-400 min-h-[44px]"
               rows={1}
-              disabled={isGenerating || !canEdit}
+              aria-label="架構需求"
+              aria-describedby={blockedReasonId}
+              disabled={blocked || !canEdit}
             />
             <button
               type="submit"
-              disabled={!canEdit || !prompt.trim() || isGenerating}
-              className={`p-2.5 shrink-0 rounded-xl transition-all duration-300 ${!canEdit || !prompt.trim() || isGenerating
+              aria-label="送出"
+              aria-describedby={blockedReasonId}
+              disabled={!canEdit || !prompt.trim() || blocked}
+              className={`p-2.5 shrink-0 rounded-xl transition-all duration-300 ${!canEdit || !prompt.trim() || blocked
                   ? 'bg-gray-100 text-gray-300 cursor-not-allowed'
                   : 'bg-gradient-to-br from-brand-600 to-indigo-600 text-white shadow-md shadow-brand-500/30 hover:shadow-lg hover:shadow-brand-500/40 hover:-translate-y-0.5'
                 }`}
@@ -376,6 +431,7 @@ export const ChatBox = ({
             </button>
           </div>
         </form>
+        </div>
         <div className="text-center mt-3 text-[11px] text-gray-400">
           AI 可能會產生錯誤資訊，請自行核對圖面細節。
         </div>

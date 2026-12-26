@@ -209,6 +209,9 @@ class ArchitectureHappyPathTest(unittest.TestCase):
         self.assertIn("已依需求加上快取層", texts)  # BR58.3：A1 文字轉送
         self.assertIn("架構設計：架構圖 #12完成", texts)
         self.assertEqual(h.app.count("PUT"), 1)
+        # 產圖請求指明的圖就是存回的那一張。
+        sent = [json.loads(b) for k, b in h.app.bodies if k == "POST /api/architecture/generate"]
+        self.assertEqual([(b.get("diagram_id"), b.get("origin")) for b in sent], [(12, "brain")])
 
 
 class ArchitectureAwaitingReplyTest(unittest.TestCase):
