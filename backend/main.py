@@ -21,6 +21,7 @@ from services.llm_provider import configure_provider_env
 from services.embedding_port import configure_embedding_env
 from services.session_store import configure_session_env
 from services.intent_routing_config import configure_intent_routing_env
+from services.identity_adapter import configure_auth_env
 from database import init_db
 from services.membership_backfill import ensure_project_members_on_startup
 
@@ -77,6 +78,9 @@ def on_startup():
     # 同樣掛在 startup hook 而非 import 時：既有測試完全不設定這些變數，
     # 而以 TestClient(app) 不觸發本 hook。
     configure_intent_routing_env()
+    # 非 local 缺 SUPABASE_URL／SUPABASE_SERVICE_ROLE_KEY／AUTH_CALLBACK_ORIGIN
+    # 時啟動失敗並指出鍵名。掛在 startup 而非 import，既有 TestClient 測試不觸發。
+    configure_auth_env()
     # U13 brain-gateway（BR67.11）：在既有設定檢查**之後**、init_db **之前**建立
     # 閘道元件（Redis client、SessionStore、記憶執行器、三個 IntentRouter、
     # WorkOrchestrator、連線登錄），存於 app.state。REDIS_URL／REDIS_USER／

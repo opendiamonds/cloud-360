@@ -104,6 +104,8 @@ class TestLoginActivity(unittest.TestCase):
         )
 
         self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["next"], "session")
+        self.assertTrue(res.json().get("access_token"))
         self.db.refresh(self.user)
         self.assertIsNotNone(self.user.last_activity_at)
 

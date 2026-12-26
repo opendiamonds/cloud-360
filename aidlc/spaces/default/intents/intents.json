@@ -99,5 +99,13 @@
     "scope": "bugfix",
     "status": "in-flight",
     "request": "b4aa42db"
+  },
+  {
+    "uuid": "01a2ae2f-0ef4-758b-b529-57f20606fae1",
+    "slug": "email-mfa-auth",
+    "dirName": "261225-email-mfa-auth",
+    "scope": "classic",
+    "status": "in-flight",
+    "request": "fe3e1345"
   }
 ]
