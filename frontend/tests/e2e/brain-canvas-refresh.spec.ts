@@ -150,6 +150,22 @@ const badge = (page: Page, text: string) => page.getByText(text, { exact: true }
 /** 超過畫布自動儲存的 1.2 秒延遲。 */
 const afterAutosave = (page: Page) => page.waitForTimeout(1600);
 
+/** 大腦存回後：先提醒、不自動儲存；按「載入新版」才換掉畫布。 */
+async function expectAskThenLoad(world: World) {
+  const { page } = world;
+  const before = world.puts.length;
+  world.finish();
+  await expect(notice(page)).toContainText(CONFLICT);
+  expect(await world.lastLoad()).toBe(xmlOf('one'));
+  await world.edit(xmlOf('mine-2'));
+  await afterAutosave(page);
+  expect(world.puts).toHaveLength(before);
+  await notice(page).getByRole('button', { name: '載入新版' }).click();
+  await expect.poll(world.lastLoad).toBe(xmlOf('brain'));
+  await expect(notice(page)).toHaveCount(0);
+  await expect(badge(page, '已儲存')).toBeVisible();
+}
+
 test.describe('大腦改圖後更新工作區畫布', () => {
   /**
    * @purpose 大腦存好目前這張圖後，畫布自動換成新版，之後儲存的也是新版
@@ -160,6 +176,7 @@ test.describe('大腦改圖後更新工作區畫布', () => {
    * @step 按「儲存架構圖」 | 送出的是新版，不是舊圖
    * @pass 使用者不需重新整理，也不會用舊圖蓋掉新版
    * @story US3.6
+   * @note 回歸：大腦存回後畫布停在舊圖，之後儲存或評核會蓋掉新版；沒有錯誤訊息。既有測試只分別驗證大腦對話與畫布，沒有案例驗證存回之後的畫布
    */
   test('沒有未儲存的修改時自動換成新版', async ({ page }) => {
     const world = await open(page);
@@ -172,47 +189,49 @@ test.describe('大腦改圖後更新工作區畫布', () => {
     await expect.poll(() => world.puts).toEqual([{ id: 1, xml: xmlOf('brain') }]);
   });
 
-  for (const [when, saved] of [
-    ['還沒儲存', false],
-    ['在大腦改圖期間已自動儲存', true],
-  ] as const) {
-    /**
-     * @purpose 使用者也改過同一張圖時先問，選好之前不自動儲存
-     * @api GET /api/collab/diagrams/{diagram_id} -> 200 | 重新讀取圖
-     * @ui /workspace | 提示列的「載入新版」
-     * @given 大腦正在改圖 1，使用者也改了圖 1
-     * @step 大腦完成並存回 | 畫布保留使用者的修改並出現提示，超過自動儲存的時間也沒有送出儲存
-     * @step 按「載入新版」 | 畫布換成新版，提示消失
-     * @pass 兩份都沒有在使用者不知情下被蓋掉
-     * @story US3.6
-     */
-    test(`使用者的修改${when}時先提醒，可載入新版`, async ({ page }) => {
-      const world = await open(page);
-      await world.start();
-      await world.edit(xmlOf('mine'));
-      if (saved) await expect.poll(() => world.puts.length).toBe(1);
-      else await expect(badge(page, '未儲存')).toBeVisible();
-      const before = world.puts.length;
-      world.finish();
-      await expect(notice(page)).toContainText(CONFLICT);
-      expect(await world.lastLoad()).toBe(xmlOf('one'));
-      await world.edit(xmlOf('mine-2'));
-      await afterAutosave(page);
-      expect(world.puts).toHaveLength(before);
-      await notice(page).getByRole('button', { name: '載入新版' }).click();
-      await expect.poll(world.lastLoad).toBe(xmlOf('brain'));
-      await expect(notice(page)).toHaveCount(0);
-      await expect(badge(page, '已儲存')).toBeVisible();
-    });
-  }
+  /**
+   * @purpose 使用者也改過同一張圖時先問，選好之前不自動儲存
+   * @api GET /api/collab/diagrams/{diagram_id} -> 200 | 重新讀取圖
+   * @ui /workspace | 提示列的「載入新版」
+   * @given 大腦正在改圖 1，使用者也改了圖 1、還沒儲存
+   * @step 大腦完成並存回 | 畫布保留使用者的修改並出現提示，超過自動儲存的時間也沒有送出儲存
+   * @step 按「載入新版」 | 畫布換成新版，提示消失
+   * @pass 兩份都沒有在使用者不知情下被蓋掉
+   * @story US3.6
+   */
+  test('使用者的修改還沒儲存時先提醒，可載入新版', async ({ page }) => {
+    const world = await open(page);
+    await world.start();
+    await world.edit(xmlOf('mine'));
+    await expect(badge(page, '未儲存')).toBeVisible();
+    await expectAskThenLoad(world);
+  });
+
+  /**
+   * @purpose 使用者也改過同一張圖時先問，選好之前不自動儲存
+   * @api GET /api/collab/diagrams/{diagram_id} -> 200 | 重新讀取圖
+   * @ui /workspace | 提示列的「載入新版」
+   * @given 大腦正在改圖 1，使用者也改了圖 1、而且已自動儲存
+   * @step 大腦完成並存回 | 畫布保留使用者的修改並出現提示，超過自動儲存的時間也沒有送出儲存
+   * @step 按「載入新版」 | 畫布換成新版，提示消失
+   * @pass 兩份都沒有在使用者不知情下被蓋掉
+   * @story US3.6
+   */
+  test('使用者的修改在大腦改圖期間已自動儲存時先提醒，可載入新版', async ({ page }) => {
+    const world = await open(page);
+    await world.start();
+    await world.edit(xmlOf('mine'));
+    await expect.poll(() => world.puts.length).toBe(1);
+    await expectAskThenLoad(world);
+  });
 
   /**
    * @purpose 使用者選擇留下自己的修改時，存回自己的那一份並恢復自動儲存
    * @api PUT /api/collab/diagrams/{diagram_id} -> 200 | 存回使用者的圖
    * @ui /workspace | 提示列的「保留我的修改」
    * @given 提示已出現
-   * @step 按「保留我的修改」 | 送出使用者的圖，提示消失
-   * @step 再改一次 | 照常自動儲存
+   * @step 按「保留我的修改」 | 送出 1 次 `PUT`，內容是使用者的圖；提示變為 0 則
+   * @step 再改一次 | 自動送出第 2 次 `PUT`，內容是最新的修改
    * @pass 使用者的選擇有生效
    * @story US3.6
    */
@@ -284,9 +303,9 @@ test.describe('大腦改圖後更新工作區畫布', () => {
    * @purpose 大腦沒有改到目前這張圖時，畫布與自動儲存都不受影響
    * @ui /workspace | 畫布
    * @given 開著圖 1，連線時帶來一筆先前已完成的工作
-   * @step 連線完成 | 沒有重新讀取圖
-   * @step 大腦只回問題、沒有存圖 | 沒有重新讀取圖
-   * @step 有未儲存的修改時，大腦存好圖 2 | 沒有提示，修改照常自動儲存
+   * @step 連線完成 | 重新讀取圖的請求為 0 次
+   * @step 大腦只回問題、沒有存圖 | 重新讀取圖的請求仍為 0 次
+   * @step 有未儲存的修改時，大腦存好圖 2 | 提示為 0 則，圖 1 的修改照常自動儲存 1 次
    * @pass 不誤報、不打斷
    * @story US3.6
    */
