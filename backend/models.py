@@ -39,7 +39,12 @@ class User(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String, unique=True, index=True, nullable=False)
-    password_hash = Column(String, nullable=False)
+    # 未綁定舊帳號才用本欄核對密碼；綁定後可為空。
+    password_hash = Column(String, nullable=True)
+    email = Column(String, unique=True, index=True, nullable=True)
+    supabase_user_id = Column(String, unique=True, index=True, nullable=True)
+    email_verified = Column(Boolean, nullable=False, default=False)
+    mfa_enabled = Column(Boolean, nullable=False, default=False)
     # 正式角色；pending 時為 NULL（J5）
     role = Column(String, nullable=True)
     is_active = Column(Boolean, default=True)
@@ -67,6 +72,8 @@ class User(Base):
             "is_active": self.is_active,
             "authorization_status": self.authorization_status,
             "last_opened_diagram_id": self.last_opened_diagram_id,
+            "email": self.email,
+            "mfa_enabled": bool(self.mfa_enabled),
         }
 
 
@@ -90,6 +97,110 @@ class RoleAuthorizationRequest(Base):
     note = Column(Text, nullable=True)
 
     user = relationship("User", back_populates="authorization_requests")
+
+
+class PendingSignup(Base):
+    """密碼註冊已送出、信箱尚未驗證的暫存。"""
+
+    __tablename__ = "pending_signups"
+
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String, unique=True, nullable=False)
+    email = Column(String, unique=True, nullable=False)
+    requested_role = Column(String(64), nullable=False)
+    supabase_user_id = Column(String, unique=True, nullable=False)
+    password_hash = Column(String, nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class AuthChallenge(Base):
+    """第一因子已通過、完整登入尚未成立的短效挑戰。"""
+
+    __tablename__ = "auth_challenges"
+
+    id = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    pending_signup_id = Column(
+        Integer, ForeignKey("pending_signups.id", ondelete="CASCADE"), nullable=True
+    )
+    purpose = Column(String(32), nullable=False)
+    first_factor = Column(String(32), nullable=False)
+    status = Column(String(16), nullable=False, default="open")
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    failed_attempts = Column(Integer, nullable=False, default=0)
+    enroll_secret = Column(String, nullable=True)
+    identity_access_token = Column(String, nullable=True)
+    identity_refresh_token = Column(String, nullable=True)
+    google_email = Column(String, nullable=True)
+    google_subject = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class RecoveryCode(Base):
+    """綁定驗證器時產生的一次性恢復碼。只保存雜湊。"""
+
+    __tablename__ = "recovery_codes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    code_hash = Column(String, nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class EmailLink(Base):
+    """驗證信或重設信裡的一次性連結憑證。"""
+
+    __tablename__ = "email_links"
+
+    id = Column(Integer, primary_key=True, index=True)
+    purpose = Column(String(32), nullable=False)
+    email = Column(String, nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    consumed_at = Column(DateTime(timezone=True), nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    pending_signup_id = Column(
+        Integer, ForeignKey("pending_signups.id", ondelete="CASCADE"), nullable=True
+    )
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class AttemptWindow(Base):
+    """登入失敗、第二因子錯誤與寄信次數的計數窗。"""
+
+    __tablename__ = "attempt_windows"
+
+    id = Column(Integer, primary_key=True, index=True)
+    kind = Column(String(16), nullable=False)
+    subject_key = Column(String(256), nullable=False)
+    count = Column(Integer, nullable=False, default=0)
+    window_started_at = Column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (UniqueConstraint("kind", "subject_key", name="uq_attempt_windows_kind_subject"),)
+
+
+class AuthSetting(Base):
+    """切換門檻：最早可接受的完整 JWT 簽發時間。缺列時拒絕完整登入。"""
+
+    __tablename__ = "auth_settings"
+
+    id = Column(Integer, primary_key=True)
+    min_acceptable_iat = Column(Integer, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class AuthAuditEvent(Base):
+    """登入相關可區分稽核。不含密碼、TOTP、恢復碼或完整信箱。"""
+
+    __tablename__ = "auth_audit_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    action = Column(String(64), nullable=False, index=True)
+    actor_user_id = Column(Integer, nullable=True)
+    detail = Column(String(256), nullable=True)
+    occurred_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 DIAGRAM_STATUS_DRAFT = "draft"

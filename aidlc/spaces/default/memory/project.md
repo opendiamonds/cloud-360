@@ -86,6 +86,44 @@
 - NEVER 以 repo 內新增的實作程式（例如 `scripts/` 下的 Python）承載**無人值守的**流程自動化與外部系統同步；此類機制一律以 gh-aw 或 GitHub Actions workflow 承載。**邊界以觸發來源判定**：由事件或排程觸發、無人在迴圈內的（`on: push`／`pull_request`／`schedule`／`workflow_dispatch` 等）屬本條禁止範圍；由 stage 檔或 slash command 觸發、須有人執行才會跑的工具**不在此限**——既有先例為 `tcms` plugin 的 `scripts/tcms_validate.py` 與 `scripts/tcms_sync.py`，兩者只被 `.claude/aidlc-common/stages/construction/tcms-test-cases.md` 呼叫，`.github/` 下無任何 workflow 呼叫它們。注意 gh-aw 是 LLM 驅動（`engine: copilot`），落在本 repo 三塊結構性盲區的「所有 LLM 路徑」那一塊，決定性的映射邏輯應優先放在純 Actions 步驟，判斷性的工作才交給 gh-aw (learned 2026-08-23；2026-08-24 收窄為「無人值守」並寫明觸發來源判準——原文的「與外部系統同步」會讓 `## Mandated` 強制要求的 tcms 流程技術性違反本條，該矛盾由使用者裁決收窄規則文字而非增列例外) <!-- cid:intent-capture:260822-c1 -->
 - NEVER 因為「A 讓 B 更有用」就在 A 與 B 之間列依賴邊——依賴的判準是「B 沒有 A 就不成立」，不是「B 有了 A 更完整」。憑空多出的邊會被下游當成不可覆寫的 DAG 約束而綁死排序。本輪實例：會議結論說成本 agent 要取用能力 11 的 SLA／TPS，但能力 10 的定義逐字是「辨識成本需求、路由到既有端點、狀態事件轉譯」，不需要那些欄位就成立，故刻意不列依賴並在產出內寫明理由。 (learned 2026-09-28) <!-- cid:260920-orchestration-brain:scope-definition:d6a3f07d78618f6ce6544c072b69e7efad148666521995ca0cdb674f49a43576 -->
 
+- **NEVER** 讓版控中存在 path parts 含 `prod`、`production`、`secrets` 的檔案（`git ls-files` 全域掃描、path-part 精確比對）。 (affirmed 2026-12-25)
+
+- **NEVER** commit 私鑰或 AWS／Azure／GCP credential 字串；不要把 `FORBIDDEN_CONTENT_PATTERNS` 的樣式照字面複製進 contract 檔。 (affirmed 2026-12-25)
+
+- **NEVER** 在未取得 human approval 的情況下執行 production write、IaC apply 或 IAM 變更。 (affirmed 2026-12-25)
+
+- **NEVER** 直接編輯 `.claude/` 下的 upstream 框架檔來表達專案規則。 (affirmed 2026-12-25)
+
+- **NEVER** 把敏感資料寫進任何 log 或決議紀錄；token、API key、production credential 遮罩為 `[REDACTED]`。真實寄信內容若含驗證碼或重設連結，同樣不得寫進 log。 (affirmed 2026-12-25)
+
+- **NEVER** 產生雙語分段（`## English Version` 等）。 (affirmed 2026-12-25)
+
+- **NEVER** 在使用者未明確要求時自動寫 `<record>/decisions-log.md`；不得重建已移除的 `.ailog/`。 (affirmed 2026-12-25)
+
+- **NEVER** 手動編輯 `<record>/audit/` 的 per-clone shard。 (affirmed 2026-12-25)
+
+- **NEVER** 以 repo 內新增的實作程式承載無人值守的流程自動化與外部系統同步；人在迴圈內的 stage／slash 工具不在此限。 (affirmed 2026-12-25)
+
+- **NEVER** 把雲端供應商 production、environment-specific secrets、direct production IaC、destructive cloud operations、native iOS／Android app 納入本 repo 範圍（除非新 ADR）。 (affirmed 2026-12-25)
+
+- **NEVER** 呼叫帳單與用量類需憑證 API（Cost Explorer、Cost and Usage Report、Cost Management、Billing Export）作為價目或估價來源；目錄價類解禁範圍以 ADR-0018 已核可文字為準。 (affirmed 2026-12-25)
+
+- **NEVER** 在既有 n8n／PNG 呼叫點用 httpx 直接打雲端 Pricing API；計價呼叫走獨立 `pricing_client`。 (affirmed 2026-12-25)
+
+- **NEVER** 把 WA `COST-*` 啟發式 findings 當成已實作的 TCO／成本計算能力。 (affirmed 2026-12-25)
+
+- **NEVER** 引入前端 unit／component 測試框架來取代已核可的 Playwright e2e 底線（`team.md` Q4-D 不採用）。 (affirmed 2026-12-25)
+
+- **NEVER** 弱化 `org.md` 的 80% line coverage 宣稱；現況是無法量測，不是已把 80% 改成非目標。 (affirmed 2026-12-25)
+
+- **NEVER**（本輪 Q5＝A）讓 CI 或單元測試對真實郵件供應商發信。 (affirmed 2026-12-25)
+
+- **NEVER**（本輪 Q8＝A）因 classic 計畫把 `tcms-test-cases` 列 Skip，就省略該 stage 的四項產出與驗證。 (affirmed 2026-12-25)
+
+- **NEVER**（本輪 Q3＝A）把 C1 的 allow／deny 多向義務自行套成認證端點的額外硬約束；認證端點以既有 B 規則為準。 (affirmed 2026-12-25)
+
+- **NEVER**（本輪 Q4＝A）在未另經訪談擴大 ADR-0006 清單前，把信箱正規化或第二因子驗證寫成 PBT hard constraint。 (affirmed 2026-12-25)
+
 ## Mandated
 
 - ALWAYS 在 commit 前執行 `python3 scripts/validate_repo_contract.py`。違反 repo contract = CI 紅燈。contract 涵蓋 repo 層必要文件（`REQUIRED_FILES`／`REQUIRED_TEXT`）、record 層 baseline artifacts（`REQUIRED_RECORD_FILES`／`REQUIRED_RECORD_TEXT`，執行時動態解析 record 目錄）、文件語言（record 內不得有 `## English Version`）、禁止路徑與禁止內容。
@@ -150,6 +188,54 @@
 - ALWAYS 在 `code-generation` 的 `PLAN_APPROVAL_RECORDED` 一記下、**派工之前**立刻跑 `aidlc-state.ts unit start`。這是唯一同時「做得到」且「路由還沒走」的窗口：`plan-approval-guard` 在核可之前擋下**所有**可變更的 shell 指令（含 `unit start` 本身），而實作與審查跑完之後路由已移到下一個單元，`unit start` 與 `unit complete` 兩者都會被拒（逐字：`Refusing to start unit "X" for "code-generation": the engine currently routes "<next-stage>"/"<next-unit>"`），`UNIT_STARTED`／`UNIT_COMPLETED` 這對事件就永久缺在 audit 裡。本 intent 已連續兩次（`progress-channel`、`rbac-story-ids`）踩同一個洞，成因完全相同。 (learned 2026-10-04) <!-- cid:260920-orchestration-brain:code-generation:unit-start-window -->
 
 - **引擎的 workspace source 指紋把 git 已忽略的測試／建置快取一起算進去，所以在本 repo，任何 workspace-writing stage 的 `REVIEW_COMPLETED` 都記不進去。** 守衛在 `.claude/tools/aidlc-log.ts:2352-2366`，拿 `workspaceSourceState()` 的指紋與 `REVIEW_REQUESTED` 當時的值逐位元比對；而 `aidlc-lib.ts` 的 `filesystemSourceIdentity` **完全不看 gitignore**（實證：`.gitignore:2` 的 `.DS_Store` 與 `:32` 的 `__pycache__/` 都出現在 listing 裡），591 筆 listing 中有 **102 筆** `backend/.hypothesis/**` 加上各目錄的 `__pycache__/*.pyc`。審查者**必須**跑測試才能獨立查證，而**跑測試這個動作本身**就會新建／更新 `.hypothesis` 與重新編譯 `.pyc`（`.pyc` 檔頭嵌入原始檔 mtime），於是指紋必然改變。本輪 `REVIEW_REQUESTED` 之後全樹（排除 `aidlc/`）只有 3 個檔變動，**其中 2 個是審查者跑測試的副產物**，第 3 個（`rbac_seed_data.py`）只有 mtime 變、內容完好（`git diff --stat` 為 `+44 −0`、7 測試 `OK`）。`--retry-pending` 不是出路（`aidlc-log.ts:2254` 逐字「cannot rebaseline changed content」，且 source 指紋路徑只處理**沒有**指紋的舊請求）。**這是個死結而非紀律問題**：處置為把審查全文與根因寫進 `<record>/construction/<unit>/code-generation/reviews/review-NN-unreceipted.md`，在檔頭如實寫明「審查有效、收據缺失」與 audit 現況表，**不得**為了讓收據過關而回頭補跑一次 `REVIEW_REQUESTED`（那會把請求時間記在審查實際執行之後，等於偽造順序）。真正的修法在上游（指紋走訪應尊重 gitignore，或把 `.hypothesis/` 納入忽略並讓走訪尊重它），**不得直接改 `.claude/` 下的 upstream 檔**，須以 issue 或升級記錄承載。 (learned 2026-10-04) <!-- cid:260920-orchestration-brain:code-generation:source-fingerprint-includes-caches -->
+
+- **ALWAYS** 在 commit 前執行 `python3 scripts/validate_repo_contract.py`。違反 repo contract = CI 紅燈。 (affirmed 2026-12-25)
+
+- **ALWAYS** 在 commit 前執行 `python3 scripts/validate_env_contract.py`；三個環境設定分離且各自完整；部署 `.env` 唯一產生點為 `deploy/render-env.sh`。 (affirmed 2026-12-25)
+
+- **ALWAYS** 在變更資料庫結構或部署必知的 schema／seed 行為時同步更新 `schema_rbac.sql` 與 `DEPLOY.md`（blocking）。 (affirmed 2026-12-25)
+
+- **ALWAYS** 在異動 `backend/database.py` 的 schema 補丁、`deploy/nginx.conf`、任一 `.env.example` 或 `render-env.sh` 時同步更新 `LOCAL-DEV.md`。 (affirmed 2026-12-25)
+
+- **ALWAYS** 在任何 high-risk action（production write、IaC apply、IAM 變更）前先給 plan + impact + rollback，並通過 human approval gate。 (affirmed 2026-12-25)
+
+- **ALWAYS** 對每一項變更檢查 ADR-0006 security baseline 四面向（IAM、encryption、network exposure、audit logging），並在該 stage 產出明列影響與處置。 (affirmed 2026-12-25)
+
+- **ALWAYS** 讓 ADR-0006 點名的核心模組測試包含 property-based testing：IaC generator、cost calculator、agent routing。模組已存在則 blocking；不得只有 example-based。本輪 Q4＝A：不把信箱正規化或 OTP／TOTP 驗證加入此清單。 (affirmed 2026-12-25)
+
+- **ALWAYS** 授權矩陣變更需 allow／deny 雙向測試（`team.md` Testing Posture A）。 (affirmed 2026-12-25)
+
+- **ALWAYS** 新增或修改 HTTP 端點需 `TestClient` 測試，斷言 status code 與 `response_model` 欄位集合（`team.md` Testing Posture B）。本輪 Q3＝A：本 intent 的登入／註冊／雙因子端點適用本條，不另加多向認證義務。 (affirmed 2026-12-25)
+
+- **ALWAYS** 前端資料形狀變更需 Playwright e2e 斷言（`team.md` Testing Posture C）。 (affirmed 2026-12-25)
+
+- **ALWAYS**（本輪 Q6＝A）本 intent 的登入 e2e 斷言登入頁出現信箱欄，且送出後進入已登入狀態；若第二因子存在，在同一案走完。 (affirmed 2026-12-25)
+
+- **ALWAYS**（本輪 Q5＝A）CI 與單元測試對寄信埠一律 stub／mock；真實寄信只走手動測案＋TCMS。 (affirmed 2026-12-25)
+
+- **ALWAYS** 第一個 C1 HTTP 端點落地時，即使 `role_permissions` seed 未改，也須有 allow／deny 雙向 TestClient（有 C1 權限 → 2xx，無 C1 權限 → 403）。此條鎖定 C1，不套成認證端點的額外 ALWAYS。 (affirmed 2026-12-25)
+
+- **ALWAYS** cost 功能域採已核可三層形狀；純函式層（ADR-0017 後錨至估價表解析器）禁止 `httpx`、DB session、`HTTPException`。 (affirmed 2026-12-25)
+
+- **ALWAYS** 新模組／新業務邏輯走三層形狀，純運算下沉到不讀 DB 的函式；不得在 `user_router.py`／`collab_router.py` 之外新建「router 直寫商業邏輯」的模組。 (affirmed 2026-12-25)
+
+- **ALWAYS** 新模組 logger 使用 `"cloud360.<module>"` 形式。 (affirmed 2026-12-25)
+
+- **ALWAYS**（本輪 Q8＝A）即使本 classic 計畫把 `3.8 tcms-test-cases` 列為 Skip，本 intent 的 construction 仍須執行 `tcms-test-cases` 並完成四項產出與驗證（覆蓋盤點、手動測案、自動化腳本含突變驗證、`/tcms-verify`）。`project.md` Mandated 優先於 scope Skip。自動化與手動案例遵守 [`TESTING.md`](../../../../../../TESTING.md)。 (affirmed 2026-12-25)
+
+- **ALWAYS** 文件語言為繁體中文（ADR-0009）；程式碼、指令、識別字維持原文。 (affirmed 2026-12-25)
+
+- **ALWAYS** 使用者明確要求時才把決議追加到 `<record>/decisions-log.md`（append-only）。 (affirmed 2026-12-25)
+
+- **ALWAYS** 每個 stage 完成後產出 stage-completion summary 並等使用者確認再進下一階段；提問使用 A/B/C/D/E 與 `[Answer]:`。 (affirmed 2026-12-25)
+
+- **ALWAYS** 新增憑證型 secret 後實地查證它落在 Actions secrets 而非 variables。 (affirmed 2026-12-25)
+
+- **ALWAYS** 把可能重疊的既有 ADR 納入 intent 唯讀查證範圍。 (affirmed 2026-12-25)
+
+- **ALWAYS** 在 Cursor harness 每次用檔案工具寫出 record artifact 後，立即對該絕對路徑執行 write-audit hook。 (affirmed 2026-12-25)
+
+- **ALWAYS** 新建分支前確認名稱符合 `<uploader>/<type>/<slug>`；commit message 與 PR 標題使用中文 type（ADR-0010）。 (affirmed 2026-12-25)
 
 ## Corrections
 
@@ -345,6 +431,28 @@
 - 機制裡只要含一個不可回滾的操作（例如已執行的資料清除），就改變了「先驗證再啟用」的性質：workflow 檔可 revert、seed 可刪，但刪掉的資料無法復原，選取條件寫錯就是不可復原的資料損失。處置：第一次真實執行前必須先以 dry-run 驗證選取條件，並把這個驗證列為 blocking-downstream 的開放項，不得以「之後再看 log」取代。實例：U9 memory-purge 的 90 天清除（OPEN-ID9-4） (learned 2026-10-18) <!-- cid:260920-orchestration-brain:infrastructure-design:0548e2d0af1fc7b535c6dbc95b258313d2160f93156f9b8b25ddde705e37e9cf -->
 
 - repo 沒有可掛的監控平台（無 Grafana／CloudWatch 等）時，不要產出 dashboard 規格——先畫一份沒有地方可放的 dashboard，是把「有設計」誤當成「有監控」。指標定義照寫，告警的 Routes to 欄誠實寫「無通道」，讓缺口在產出上看得見。實例：U11 monitoring-design 七個指標完整定義但不出 dashboard (learned 2026-10-18) <!-- cid:260920-orchestration-brain:infrastructure-design:bf735bac347e738a35206d32c24b54d407cb10db9f5f8cd9c898b43c10a02339 -->
+
+- 深讀優先放在登入／註冊／JWT／users schema，而不是把大腦入口路徑再掃一遍；本 intent 的缺口在信箱與 MFA，不在入口 UX。 (learned 2026-12-25) <!-- cid:261225-email-mfa-auth:reverse-engineering:34c1fc6b4b2db259e55fc032f542fc7070075c5be29bc3113e1f1015def89f95 -->
+
+- collaborators 關閉故 practices-discovery 以 lead-only 起草；訪談只問證據無法建立的 8 題，沿用 team.md 已核可基線。草稿把過期數字依 HEAD 7a9da75 重算，不把 Skip 的 tcms-test-cases 讀成廢止 Mandated。 (learned 2026-12-25) <!-- cid:261225-email-mfa-auth:practices-discovery:80050d04a5dd2c724a510beea0e9e98f18f97b6ee458c3933192c30a2a03b215 -->
+
+- Standard 深度出 8 題：只問權威請求與 codekb 仍缺的產品不變量（識別字、第一因子、MFA 種類與強制範圍、信箱驗證、對外顯示名、恢復、寄信通道）。practices Q3–Q6／Q8 與 pending 核准流不重問。 (learned 2026-12-25) <!-- cid:261225-email-mfa-auth:requirements-analysis:15f251a41802c4b8446e08206d87a4209d3ed8c0ceb30e6abb9013ea48a7e913 -->
+
+- Standard 深度出 6 題，只問故事寫法；需求分析已定的信箱／MFA／Google／重設／恢復碼／username 顯示不重問。每題收斂為 A／B／C／X 以符合提問上限。 (learned 2026-12-25) <!-- cid:261225-email-mfa-auth:user-stories:2f92d14eafed5a7fae14ee59e3a41df7061fd490228802ba177b6b5392285aa2 -->
+
+- classic 無粗稿，從 stories 與 requirements 直接設計；不補造 wireframes／user-flow。 (learned 2026-12-25) <!-- cid:261225-email-mfa-auth:refined-mockups:c9149e2e6e4fd054655e96bd8f49617fb818683a212821cf05106679ed2dc2c8 -->
+
+- Q1–Q6 皆答 A：身分維持一塊、完成第二因子後仍簽 Cloud-360 JWT、恢復碼由 Cloud-360 自管、瀏覽器不直連 Supabase、信箱與外部識別記在 users、後端保存短效挑戰狀態。 (learned 2026-12-25) <!-- cid:261225-email-mfa-auth:domain-design:402656074197b955efb1838d6e7709a6a958c2bcb555e4a14a3a85f70a9e598f -->
+
+- Q2＝A 解讀為 JWT 仍用現行格式，sub 維持 username。OQ4（/me 是否另回傳信箱）留給契約設計。 (learned 2026-12-25) <!-- cid:261225-email-mfa-auth:domain-design:3e5e940f8da215d8b028f6921c3c1dc0e514438cd36492077b8169323cdf7466 -->
+
+- Q1–Q5 皆答 A：一個單元、粗粒度、只畫真依賴、接縫沿用現行 HTTP／WS 與 Cloud-360 JWT、同一次部署。 (learned 2026-12-25) <!-- cid:261225-email-mfa-auth:units-generation:7907eb1ee901d2e67c0bde5a8a6ba09c9b23343f2bf6031eaaa6ca1d7f4fde52 -->
+
+- Q1–Q4 答 A：寫瀏覽器契約、維持現行 HTTP／WS、單元擁有、舊路徑改回下一步。 (learned 2026-12-25) <!-- cid:261225-email-mfa-auth:contract-design:08a866771d2252f33f35647384fd1e265e47075c0d9629f5a39e538f25cb4cce -->
+
+- Standard 深度出 6 題，只問對外契約範圍、機制、擁有者、舊路徑怎麼改、失敗行為、`/me` 是否加欄。產品與單元邊界不重問。 (learned 2026-12-25) <!-- cid:261225-email-mfa-auth:contract-design:6ad5ac1c4c05971c64dae43de197a6223aa36871861663e2cec3b9b3318629f0 -->
+
+- Q1–Q6 皆 A。只有一個單元，所以一個 Bolt 包住 email-mfa-auth；walking skeleton 維持關閉。外部依賴沒備妥時用測試替身，真實寄信與 Google 留到手動與 staging。費用方案須先問使用者。 (learned 2026-12-25) <!-- cid:261225-email-mfa-auth:delivery-planning:21fee276482523ff6667d5647ad5dc1d9428ff7be8ce87201584e96199d84589 -->
 
 ## Interpretations
 - **`FR12.4c-i` 不在我第一次枚舉的 29 個識別字裡，原因是我的 regex 不吃 `-i` 後綴。** 我用 `\*\*(N?FR1[123](?:\.\d+[a-z]?)?)\*\*` 枚舉，而該子條是 `FR12.4c-i`（requirements-analysis 自檢補入的橫幅清除端）。它是**反向檢查**救回來的——比對「`stories.md` 用到的每個 FR 標籤是否都在 `upstream_ids` 內」時才浮現。**單向的追溯檢查（上游→產出）會漏掉枚舉器本身的缺陷**；雙向才會。這與本 session 稍早「`grep -oE` 多分支回報的是哪個分支先出現」是同一類：**工具的行為與我以為的行為不同，而輸出看起來正常。** (learned 2026-10-02) <!-- cid:260920-orchestration-brain:user-stories:0f38b459c1e49538fac68d8af50fd46cf5dc46f38c85aef08197bb7c2a448619 -->

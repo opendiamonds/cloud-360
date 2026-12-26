@@ -1,0 +1,33 @@
+{
+  "stage": "domain-design",
+  "upstream_ids": [
+    "US1.1",
+    "US1.2",
+    "US2.1",
+    "US2.2",
+    "US2.3",
+    "US2.4",
+    "US3.1",
+    "US3.2",
+    "US3.3",
+    "US4.1",
+    "US5.1",
+    "US5.2",
+    "US6.1"
+  ],
+  "coverage": [
+    { "id": "US1.1", "status": "OK", "target": "IdentityAndSession" },
+    { "id": "US1.2", "status": "OK", "target": "IdentityAndSession" },
+    { "id": "US2.1", "status": "OK", "target": "AuthChallenge" },
+    { "id": "US2.2", "status": "OK", "target": "IdentityAndSession" },
+    { "id": "US2.3", "status": "OK", "target": "BrainAndCollabAccess" },
+    { "id": "US2.4", "status": "OK", "target": "LoginSurface" },
+    { "id": "US3.1", "status": "OK", "target": "RecoveryCode" },
+    { "id": "US3.2", "status": "OK", "target": "AuthChallenge" },
+    { "id": "US3.3", "status": "OK", "target": "IdentityAndSession" },
+    { "id": "US4.1", "status": "OK", "target": "IdentityAndSession" },
+    { "id": "US5.1", "status": "OK", "target": "IdentityAndSession" },
+    { "id": "US5.2", "status": "OK", "target": "IdentityAndSession" },
+    { "id": "US6.1", "status": "OK", "target": "CollaborationDirectory" }
+  ]
+}

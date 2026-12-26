@@ -12,9 +12,19 @@ const ADMIN = { username: 'admin', password: 'admin123' };
 
 async function login(page: Page, username: string, password: string) {
   await page.goto('/');
+  await page.getByTestId('login-legacy-toggle').click();
   await page.getByPlaceholder('請輸入您的帳號').fill(username);
   await page.getByPlaceholder('請輸入密碼').fill(password);
   await page.getByRole('button', { name: '登入系統' }).click();
+}
+
+async function loginBound(page: Page, email: string, password: string) {
+  await page.goto('/');
+  await page.getByTestId('login-email-input').fill(email);
+  await page.getByPlaceholder('請輸入密碼').fill(password);
+  await page.getByRole('button', { name: '登入系統' }).click();
+  await page.getByTestId('mfa-totp-input').fill('123456');
+  await page.getByTestId('mfa-submit-button').click();
 }
 
 test.describe('身分驗證', () => {
@@ -127,6 +137,7 @@ test.describe('角色權限存取控制 (RBAC)', () => {
   /**
    * @purpose RBAC 的 deny 方向：不具管理權限的角色看不到系統管理入口。
    * @api POST /api/auth/register -> 200 | 公開註冊，新帳號為 pending
+   * @api POST /api/auth/mfa/enroll -> 200 | otpauth_url 的 issuer 為 Cloud-360，不含 localhost
    * @api POST /api/auth/login -> 200 | 帳密驗證，成功時回 access_token
    * @api GET /api/auth/authorization-requests -> 200 | 待審申請清單
    * @api POST /api/auth/authorization-requests/{request_id}/approve -> 200 | 核准註冊申請
@@ -136,6 +147,7 @@ test.describe('角色權限存取控制 (RBAC)', () => {
    * @ui /admin/authorization-requests | 授權申請審核頁：申請列表與「核准」按鈕
    * @given test seed 只有 admin；新註冊帳號申請 Developer，且需管理員核准
    * @step 以公開註冊建立一個唯一帳號（密碼 devpass123） | 註冊成功
+   * @step 開啟驗證信連結並進入綁定頁 | enroll-otpauth 含 issuer=Cloud-360，不含 localhost
    * @step 檢視當前路徑 | 導向 `/waiting-approval` 等待審核頁
    * @step 登出，改以 admin / admin123 登入 | 離開 `/login`，落在入口頁 `/`（brain-entry-page 可見）
    * @step 前往 `/admin/authorization-requests` | 顯示待審清單
@@ -152,13 +164,27 @@ test.describe('角色權限存取控制 (RBAC)', () => {
     const rid = (process.env.PW_RUN_ID || '0').replace(/\D/g, '').slice(-4);
     const uniq = `dev_${rid}${Date.now().toString(36)}`.slice(0, 20);
     await page.goto('/');
-    await page.getByRole('button', { name: /立即註冊新帳號/ }).click();
-    await page.getByPlaceholder('請輸入您的帳號').fill(uniq);
+    await page.getByTestId('login-register-toggle').click();
+    await page.getByTestId('register-username-input').fill(uniq);
+    await page.getByTestId('register-email-input').fill(`${uniq}@example.test`);
     await page.getByPlaceholder('請輸入密碼').fill('devpass123');
     await page.getByPlaceholder('請再次輸入密碼').fill('devpass123');
+    const registered = page.waitForResponse((r) => r.url().includes('/api/auth/register') && r.request().method() === 'POST');
     await page.getByRole('button', { name: '送出註冊申請' }).click();
+    const registerBody = await (await registered).json();
+    await expect(page.getByTestId('verify-email-notice')).toBeVisible();
+    await page.goto(`/login?verify=${registerBody.verify_token}`);
+    await expect(page.getByTestId('enroll-app-hint')).toBeVisible();
+    await expect(page.getByTestId('enroll-qr')).toBeVisible();
+    await expect(page.getByTestId('enroll-otpauth')).toContainText('issuer=Cloud-360');
+    await expect(page.getByTestId('enroll-otpauth')).not.toContainText('localhost');
+    await page.getByTestId('enroll-totp-input').fill('123456');
+    await page.getByTestId('enroll-confirm-button').click();
+    await expect(page.getByTestId('recovery-copy-button')).toBeVisible();
+    await page.getByTestId('recovery-saved-checkbox').check();
+    await page.getByTestId('recovery-continue-button').click();
 
-    // 2. 註冊後會跳至 /waiting-approval 等待審核頁
+    // 2. 完成驗證與第二因子後進入 /waiting-approval
     await expect(page).toHaveURL(/\/waiting-approval/);
 
     // 3. 登出並以系統管理員身分登入以審核該申請
@@ -180,7 +206,7 @@ test.describe('角色權限存取控制 (RBAC)', () => {
 
     // 5. 登出管理員，改用已核准的 Developer 登入
     await page.getByTitle('登出系統').click();
-    await login(page, uniq, 'devpass123');
+    await loginBound(page, `${uniq}@example.test`, 'devpass123');
     await expect(page).not.toHaveURL(/\/login$/);
     // Developer 具 K1 view（rbac_seed_data.py），落點為入口頁；/waiting-approval 在此即紅。
     await expect(page).toHaveURL(/\/$/);
@@ -212,10 +238,14 @@ test.describe('使用者管理頁 — 最後活動時間與分頁', () => {
 
   /** 以公開註冊端點建立一個帳號（不經 UI，比逐次填表快得多）。 */
   async function registerUser(page: Page, username: string) {
+    const email = `${username}@example.test`;
     const res = await page.request.post('/api/auth/register', {
-      data: { username, password: 'pagepass123', requested_role: 'Developer' },
+      data: { username, email, password: 'pagepass123', requested_role: 'Developer' },
     });
     if (!res.ok()) throw new Error(`註冊 ${username} 失敗：${res.status()} ${await res.text()}`);
+    const body = await res.json();
+    const verified = await page.request.get(`/api/auth/verify-email?token=${body.verify_token}`);
+    if (!verified.ok()) throw new Error(`驗證 ${username} 失敗：${verified.status()}`);
   }
 
   /**

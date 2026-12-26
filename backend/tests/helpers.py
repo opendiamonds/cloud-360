@@ -37,7 +37,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import Session, sessionmaker
 
-from models import Base, User, UserDiagram
+from models import AuthSetting, Base, User, UserDiagram
 from services.rbac import ensure_role_permissions_seeded
 
 
@@ -82,6 +82,9 @@ def make_session(*, threaded: bool = False) -> Session:
     SessionLocal = sessionmaker(bind=engine)
     db = SessionLocal()
     ensure_role_permissions_seeded(db, force=True)
+    if db.query(AuthSetting).filter(AuthSetting.id == 1).first() is None:
+        db.add(AuthSetting(id=1, min_acceptable_iat=0))
+        db.commit()
     # Keep engine on session for tearDown drop_all
     db._test_engine = engine  # type: ignore[attr-defined]
     db._test_tmpdir = tmpdir  # type: ignore[attr-defined]
@@ -104,9 +107,13 @@ def make_user(
     *,
     username: str,
     role: str | None,
-    password_hash: str = "unused",
+    password_hash: str | None = "unused",
     is_active: bool = True,
     authorization_status: str = "approved",
+    email: str | None = None,
+    email_verified: bool = False,
+    mfa_enabled: bool = False,
+    supabase_user_id: str | None = None,
 ) -> User:
     user = User(
         username=username,
@@ -114,6 +121,10 @@ def make_user(
         role=role,
         is_active=is_active,
         authorization_status=authorization_status,
+        email=email,
+        email_verified=email_verified,
+        mfa_enabled=mfa_enabled,
+        supabase_user_id=supabase_user_id,
     )
     db.add(user)
     db.commit()
