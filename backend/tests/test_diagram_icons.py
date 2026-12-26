@@ -22,7 +22,11 @@ import tests.helpers  # noqa: F401  -- installs the psycopg stub before services
 from hypothesis import given
 from hypothesis import strategies as st
 
+import httpx
+
 from services.diagram_builder import (
+    _CATALOG_CACHE,
+    _ICON_CACHE,
     _icon_match_score,
     _normalise_icon_name,
     _select_icon_entry,
@@ -41,6 +45,7 @@ CATALOGUE = [
     {"icon_name": "CloudWatch", "svg_content": "<svg>cw</svg>"},
     {"icon_name": "CloudWatch Logs", "svg_content": "<svg>cwlogs</svg>"},
     {"icon_name": "AWS WAF", "svg_content": "<svg>waf</svg>"},
+    {"icon_name": "Elastic Load Balancing", "svg_content": "<svg>elb</svg>"},
 ]
 
 
@@ -75,6 +80,14 @@ class Selection(unittest.TestCase):
         )
         self.assertEqual(
             _name_of(_select_icon_entry(CATALOGUE, "KMS")), "AWS Key Management Service"
+        )
+        self.assertEqual(
+            _name_of(_select_icon_entry(CATALOGUE, "Application Load Balancer")),
+            "Elastic Load Balancing",
+        )
+        self.assertEqual(
+            _name_of(_select_icon_entry(CATALOGUE, "ALB")),
+            "Elastic Load Balancing",
         )
 
     def test_exact_match_beats_substring_hit(self):
@@ -198,6 +211,50 @@ class FetchSucceeds(unittest.IsolatedAsyncioTestCase):
         with patch.dict("os.environ", {"N8N_WEBHOOK_URL": "", "DISABLE_ICON_CACHE": "1"}):
             svg = await fetch_icon_from_n8n("Lambda")
         self.assertIn("#cccccc", svg)
+
+
+class FetchCacheResilience(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        _ICON_CACHE.clear()
+        _CATALOG_CACHE.clear()
+
+    def tearDown(self):
+        _ICON_CACHE.clear()
+        _CATALOG_CACHE.clear()
+
+    async def test_timeout_or_error_fallback_is_not_cached(self):
+        """逾時或 5xx 失敗不得將灰底寫入快取，恢復後下一次查詢應能拿到真實 SVG。"""
+        failing_client = MagicMock()
+        failing_client.post = AsyncMock(side_effect=httpx.ReadTimeout("slow n8n"))
+        failing_client.__aenter__ = AsyncMock(return_value=failing_client)
+        failing_client.__aexit__ = AsyncMock(return_value=False)
+
+        ok_client = _client_returning(_response(payload=CATALOGUE))
+
+        with patch.dict("os.environ", {"N8N_WEBHOOK_URL": "https://n8n.example/webhook"}, clear=False):
+            with patch.dict("os.environ", {"DISABLE_ICON_CACHE": ""}):
+                with patch("httpx.AsyncClient", return_value=failing_client):
+                    first = await fetch_icon_from_n8n("SNS", provider="AWS")
+                self.assertIn("#cccccc", first)
+
+                with patch("httpx.AsyncClient", return_value=ok_client):
+                    second = await fetch_icon_from_n8n("SNS", provider="AWS")
+                self.assertEqual(second, "<svg>sns</svg>")
+
+    async def test_catalog_cache_reuses_single_fetch_across_services(self):
+        """同 provider 多個不同服務共用目錄快取，只打一次 n8n webhook。"""
+        client = _client_returning(_response(payload=CATALOGUE))
+
+        with patch.dict("os.environ", {"N8N_WEBHOOK_URL": "https://n8n.example/webhook", "DISABLE_ICON_CACHE": ""}):
+            with patch("httpx.AsyncClient", return_value=client):
+                sns = await fetch_icon_from_n8n("SNS", provider="AWS")
+                kms = await fetch_icon_from_n8n("KMS", provider="AWS")
+                alb = await fetch_icon_from_n8n("Application Load Balancer", provider="AWS")
+
+        self.assertEqual(sns, "<svg>sns</svg>")
+        self.assertEqual(kms, "<svg>kms</svg>")
+        self.assertEqual(alb, "<svg>elb</svg>")
+        client.post.assert_called_once()
 
 
 if __name__ == "__main__":
