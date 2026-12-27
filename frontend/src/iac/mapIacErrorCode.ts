@@ -44,7 +44,23 @@ const SCAN_REASON: Record<string, string> = {
   checkov_unparsed: 'Checkov 的結果無法解讀。這份草稿的資源類型可能不是它認得的格式。',
 };
 
+const LOAD_FAILED = '存檔無法讀取。請先不要重新產生，以免蓋掉原存檔。';
+
+/** 開啟工作區時存檔無法讀取的提醒；其他錯誤回傳 null。 */
+export function savedDraftLoadNotice(code: string): string | null {
+  return code === 'rewrite_failed' || code === 'slot_too_large' ? LOAD_FAILED : null;
+}
+
+/** 儲存失敗的說明，顯示在儲存按鈕旁。 */
+export function mapIacSaveError(code: string): string {
+  if (code === 'rewrite_failed') return '儲存失敗，原存檔沒有變更。請再儲存一次。';
+  if (code === 'timeout') return '儲存逾時，請再儲存一次。';
+  return mapIacErrorCode(code, 'generate');
+}
+
 export function mapIacErrorCode(code: string, action: IacAction, reason?: string | null): string {
+  // 掃描會先載入存檔，這個代碼代表存檔無法讀取，不是改寫失敗。
+  if (action === 'scan' && code === 'rewrite_failed') return LOAD_FAILED;
   if (code === 'unauthorized') return '登入已過期，請重新登入後再產生。';
   if (code === 'forbidden') return FORBIDDEN[action];
   if (code === 'timeout') return TIMEOUT[action];

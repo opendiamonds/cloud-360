@@ -758,12 +758,14 @@ def iac_save_draft(
         saved = get_session()._succeeded_draft(current_user.id, diagram_id)
         if saved is None:
             raise IacGateError("missing_draft", "A succeeded draft is required.")
-        advice = normalize_advice(body.get("advice"))
+        # AI 文字來自瀏覽器，可能是更新前留下的，寫入前先遮蔽。
+        advice = get_session().mask_note(normalize_advice(body.get("advice")))
         snapshot = get_session().snapshot(current_user.id, diagram_id)
+        scan_advice = get_session().mask_note(snapshot.scan_advice)
         scan = snapshot.latest_scan
         if scan is None or scan.status != "succeeded" or scan.draft_id != saved.draft_id:
             scan = None
-        saved_at = save_draft(db, saved, advice, scan_advice=snapshot.scan_advice, scan=scan)
+        saved_at = save_draft(db, saved, advice, scan_advice=scan_advice, scan=scan)
         get_session().remember_advice(current_user.id, diagram_id, advice)
     except IacGateError as exc:
         _finish(request_id, current_user.id, diagram_id, "/api/iac/save", _STATUS.get(exc.code, 422), started, exc.code)

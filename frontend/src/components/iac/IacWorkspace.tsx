@@ -18,7 +18,7 @@ import {
   postScan,
   postScanFiles,
 } from '../../iac/iacApi';
-import { mapIacErrorCode } from '../../iac/mapIacErrorCode';
+import { mapIacErrorCode, mapIacSaveError, savedDraftLoadNotice } from '../../iac/mapIacErrorCode';
 import type {
   DiagramOption,
   DiagramReadiness,
@@ -421,6 +421,8 @@ function IacWorkspaceBody({
   const [error, setError] = useState<IacUiError | null>(null);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // 存檔無法讀取的提醒。獨立於 error，重新產生不會讓它消失；換圖時整個元件重建。
+  const [loadNotice, setLoadNotice] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
@@ -514,10 +516,11 @@ function IacWorkspaceBody({
         setSelectedPath(nextDraft?.module_tree.files[0]?.path ?? null);
       })
       .catch((err: unknown) => {
-        if (cancelled || disposedRef.current || epoch !== epochRef.current || isAbortError(err)) {
-          return;
-        }
+        if (cancelled || disposedRef.current || isAbortError(err)) return;
         const code = err instanceof IacTimeoutError ? 'timeout' : err instanceof IacHttpError ? err.code : 'unknown';
+        // 讀取期間已按下產生時也要提醒，因此不看 epoch。
+        setLoadNotice(savedDraftLoadNotice(code));
+        if (epoch !== epochRef.current) return;
         setError({ action: 'session', code, text: mapIacErrorCode(code, 'session') });
       });
     return () => {
@@ -751,7 +754,12 @@ function IacWorkspaceBody({
         else if (note) setSaveNotice('草稿與 AI 建議已存到資料庫');
         else setSaveNotice('已存到資料庫');
       })
-      .catch((err: unknown) => fail('generate', epoch, err))
+      .catch((err: unknown) => {
+        if (disposedRef.current || epoch !== epochRef.current || isAbortError(err)) return;
+        // 不走 fail：那會出現「重試」，而重試會重新產生並取代草稿。
+        const code = err instanceof IacTimeoutError ? 'timeout' : err instanceof IacHttpError ? err.code : 'unknown';
+        setSaveNotice(mapIacSaveError(code));
+      })
       .finally(() => {
         if (!disposedRef.current) setSaving(false);
       });
@@ -1019,6 +1027,15 @@ function IacWorkspaceBody({
       </header>
       {uploadError && (
         <p className="border-b border-red-100 bg-red-50 px-4 py-2 text-sm text-red-700">{uploadError}</p>
+      )}
+      {loadNotice && (
+        <p
+          data-testid="iac-load-notice"
+          role="alert"
+          className="border-b border-red-100 bg-red-50 px-4 py-2 text-sm text-red-700"
+        >
+          {loadNotice}
+        </p>
       )}
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
