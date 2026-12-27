@@ -158,6 +158,15 @@ services:
       BRAIN_ROUTER_MAX_CALLS_PER_TURN: ${BRAIN_ROUTER_MAX_CALLS_PER_TURN}
       BRAIN_ROUTER_MAX_RETRIES: ${BRAIN_ROUTER_MAX_RETRIES}
       BRAIN_ROUTER_CONFIDENCE_THRESHOLD: ${BRAIN_ROUTER_CONFIDENCE_THRESHOLD}
+      # --- email-mfa-auth ----------------------------------------------------
+      # WITHOUT `:-`: missing hosted-identity keys must fail the env contract
+      # rather than start a stack that cannot send verification mail or check
+      # TOTP. AUTH_CALLBACK_ORIGIN is the public origin Google / mail links
+      # return to; it is written from PUBLIC_URL by render-env.sh.
+      SUPABASE_URL: ${SUPABASE_URL}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
+      AUTH_CALLBACK_ORIGIN: ${AUTH_CALLBACK_ORIGIN}
     depends_on:
       db:
         condition: service_healthy

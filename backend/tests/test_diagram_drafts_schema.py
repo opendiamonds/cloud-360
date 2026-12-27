@@ -294,6 +294,8 @@ class TestDiagramStatusStartupPatch(unittest.TestCase):
             "_ensure_iac_draft_schema",
             # #782 新增；漏掉它，CI 沒有 PostgreSQL 時會真的連 localhost:5432 而失敗。
             "_ensure_project_access_schema",
+            # email-mfa-auth：同一理由。漏攔會讓本案例在沒有 Postgres 的 CI 連到 5432。
+            "_ensure_email_mfa_schema",
         ]
         patches = [mock.patch.object(database, n) for n in names]
         patches.append(mock.patch.object(database.Base.metadata, "create_all"))
@@ -360,6 +362,8 @@ class TestDiagramStatusStartupPatch(unittest.TestCase):
             "_ensure_iac_draft_schema",
             # #782 新增；漏掉它，CI 沒有 PostgreSQL 時會真的連 localhost:5432 而失敗。
             "_ensure_project_access_schema",
+            # email-mfa-auth：同一理由。漏攔會讓本案例在沒有 Postgres 的 CI 連到 5432。
+            "_ensure_email_mfa_schema",
         ]
         patches = [mock.patch.object(database, n) for n in names]
         patches.append(mock.patch.object(database.Base.metadata, "create_all"))

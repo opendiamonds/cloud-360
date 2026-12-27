@@ -91,6 +91,9 @@ class EnsureVectorExtensionTest(unittest.TestCase):
             mock.patch.object(
                 database, "_ensure_project_access_schema", parent.project_access
             ),
+            mock.patch.object(
+                database, "_ensure_email_mfa_schema", parent.email_mfa
+            ),
             mock.patch.object(database, "SessionLocal", mock.MagicMock(return_value=session)),
             mock.patch.object(database, "logger", mock.MagicMock()),
         ]
@@ -118,6 +121,7 @@ class EnsureVectorExtensionTest(unittest.TestCase):
             "iac",
             "diagram_status",
             "project_access",
+            "email_mfa",
         ):
             self.assertGreater(
                 order.index(name),

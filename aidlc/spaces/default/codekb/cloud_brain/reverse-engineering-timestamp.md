@@ -2,75 +2,100 @@
 
 ## Run Record
 
-- Date: 2026-12-13
-- Commit: 20c581b9213c42bbe9f307d1df8a40af9a9db179
+- Date: 2026-12-26
+- Commit: 7a9da7599a3743e2c21e6f102f7794ddcd5e9242
 
-本次是 STALE store 上的 focused／Minimal 掃描（intent `261213-brain-entry-ux`）。`analyzed.paths` 僅含本輪深讀路徑；先前 full scan 的 `./` 與原 shallow 一併降級進 `shallow.paths`。`kind: partial`，不含 `./`。
+本次是 intent `email-mfa-auth` 的 Standard 深度 full rescan。九份候選由本輪重建。實際深讀集中在身分、殼層、契約、schema 與 CI／部署進入點；其餘模組標為 skimmed。因此 `kind: partial`，`analyzed.paths` 不含 `./`。
 
 ## Scope of Analysis
 
 ```yaml
 scope_version: 1
 kind: partial
-intent: 261213-brain-entry-ux
-fingerprint: d1c77c9a715076806ca8b358dc932630e4bd17a6
+intent: email-mfa-auth
+fingerprint: 6d3dcd3ca73f0abae038d979970c110a49331d50
 analyzed:
   paths:
-    - frontend/src/components/brain/
-    - frontend/src/brain/
-    - frontend/src/components/Sidebar.tsx
-    - frontend/src/App.tsx
-    - frontend/src/projects/
-    - frontend/src/pages/SharedProjectsPage.tsx
-    - frontend/src/pages/ProjectDetailPage.tsx
-    - backend/services/intent_routing.py
-    - backend/services/intent_routing_decisions.py
-    - backend/services/intent_routing_port.py
-    - backend/services/intent_routing_predicate.py
-    - backend/services/intent_routing_types.py
-    - backend/services/intent_routing_config.py
-    - backend/services/intent_routing_context.py
+    - backend/main.py
+    - backend/models.py
+    - backend/database.py
+    - backend/requirements.txt
+    - backend/.env.example
+    - backend/Dockerfile
+    - backend/services/auth.py
+    - backend/services/user_router.py
+    - backend/services/rbac.py
+    - backend/services/activity.py
     - backend/services/brain_gateway.py
-    - backend/services/brain_gateway_rules.py
-    - backend/services/project_access.py
-    - backend/services/hierarchy_facade.py
-    - backend/services/work_orchestrator_rules.py
-    - backend/services/work_orchestrator.py
+    - backend/services/collab_router.py
+    - backend/services/hierarchy_router.py
+    - backend/services/membership_router.py
+    - backend/services/memory_router.py
+    - backend/services/agent_router.py
+    - backend/services/llm_provider.py
+    - backend/cost/estimate_intake_router.py
+    - backend/iac/iac_router.py
+    - backend/mcp_bridge/app.py
+    - backend/tests/test_auth.py
+    - backend/tests/test_me_endpoint.py
+    - frontend/src/App.tsx
+    - frontend/src/pages/LoginPage.tsx
+    - frontend/src/pages/WaitingApprovalPage.tsx
+    - frontend/src/pages/EntryPage.tsx
+    - frontend/src/context/AuthContext.tsx
+    - frontend/src/components/RouteGuard.tsx
+    - frontend/src/components/Sidebar.tsx
+    - frontend/src/nav/featureGroups.ts
+    - frontend/src/config/api.ts
+    - frontend/package.json
+    - frontend/package-lock.json
+    - frontend/vite.config.ts
+    - schema.sql
+    - schema_rbac.sql
+    - openapi.json
+    - ws-contract.json
+    - docker-compose.yml
+    - deploy/docker-compose.deploy.yml
+    - deploy/.env.example
+    - .github/workflows/ci.yml
+    - .github/workflows/deploy.yml
+    - README.md
+    - AGENTS.md
+    - .gitignore
   components:
+    - 身分與全域權限
     - 專案階層
+    - 專案成員
     - 分享面
     - 大腦閘道與對話
+    - 架構工作區與評核
+    - 成本估算
+    - IaC 產製
+    - 記憶
+    - 需求欄位
+    - MCP Bridge
     - Web 殼層
+    - 部署堆疊
+    - 契約與品質閘門
 shallow:
   paths:
-    - ./
-    - backend/tests/
-    - backend/tests_pg/
-    - backend/tests_redis/
-    - frontend/tests/
-    - backend/services/diagram_builder.py
+    - backend/services/
     - backend/cost/
     - backend/iac/
     - backend/mcp_bridge/
     - backend/lenses/
     - backend/prompts/
     - backend/scripts/
+    - backend/tests/
+    - backend/tests_pg/
+    - backend/tests_redis/
+    - frontend/src/
+    - frontend/tests/
     - scripts/
-    - frontend/src/components/cost/
-    - frontend/src/components/memory/
-    - frontend/src/components/iac/
-    - frontend/src/pages/WorkspacePage.tsx
-    - frontend/src/pages/CostPage.tsx
-    - frontend/src/pages/AssessmentPage.tsx
-    - frontend/src/pages/MemoryPage.tsx
-    - frontend/src/pages/IacPage.tsx
-    - frontend/src/pages/AdminPage.tsx
     - .github/workflows/
-    - deploy/
-    - schema.sql
-    - schema_rbac.sql
-    - backend/services/membership_facade.py
-    - backend/services/membership_service.py
-    - backend/services/hierarchy_router.py
-    - backend/services/hierarchy_service.py
+    - .github/actions/
+    - DEPLOY.md
+    - LOCAL-DEV.md
+    - TESTING.md
+    - DB-ER-MODEL.md
 ```

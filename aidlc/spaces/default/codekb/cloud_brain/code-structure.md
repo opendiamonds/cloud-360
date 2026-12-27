@@ -1,43 +1,65 @@
 # 程式結構
 
-## 套件組織
+## 頂層
 
-repo 根目錄的應用程式目錄：
-
-| 路徑 | 內容 |
+| 路徑 | 角色 |
 |---|---|
-| backend/ | `main.py`、`models.py`、`database.py`、`services/`、`cost/`、`iac/`、`mcp_bridge/`、`lenses/`、`prompts/`、`scripts/`、`tests/` |
-| frontend/src/ | `pages/`、`components/`、`brain/`、`projects/`、`membership/`、`memory/`、`cost/`、`iac/`、`context/` |
-| frontend/tests/e2e/ | Playwright |
-| scripts/ | 契約驗證、TCMS、同步輔助 |
-| deploy/ | staging／測試 compose、`render-env.sh`、cloudflared |
-| .github/workflows/ | 產品 CI 與部署 |
+| `backend/` | FastAPI 應用、服務、測試、MCP bridge 套件 |
+| `frontend/` | Vite＋React SPA 與 Playwright e2e |
+| `deploy/` | staging compose、render-env、nginx 前置、initdb |
+| `scripts/` | repo／環境契約、成本邊界、TCMS、aidlc-sync |
+| `schema.sql` | 精簡核心 DDL 參考 |
+| `schema_rbac.sql` | 完整 schema＋RBAC seed，空庫初始化 |
+| `openapi.json` | HTTP 契約真實來源（由後端 dump） |
+| `ws-contract.json` | 大腦 WS 契約 |
+| `.github/workflows/` | CI、deploy、gh-aw |
 
-`backend/services/` 以一個功能一個 router／facade／service 並排。階層與成員刻意分成兩個 facade；可見／分享另外集中在 `project_access.py`。
+`aidlc/`、`.claude/` 是方法論工作區，不屬應用執行路徑。
 
-## 檔案分類（本次聚焦）
+## Backend 分類
 
-| 類別 | 代表檔 |
-|---|---|
-| Model/Entity | `models.Project`、`ProjectShare`、`System`、`UserDiagram` |
-| Controller/Handler | `hierarchy_router.py`、`brain_gateway.py` |
-| Service/UseCase | `project_access.py`、`hierarchy_facade.py`、`intent_routing*.py`、`work_orchestrator*.py`、`membership_facade.py` |
-| Utility/Helper | `objectPickerModel.ts`、`objectPickerData.ts`、`projectsApi.ts`、`iacNav.ts` |
-| Static/UI | `EntryEmptyState.tsx`、`ObjectPicker*.tsx`、`ClarifyCandidates.tsx`、`Sidebar.tsx`、`SharedProjectsPage.tsx` |
+**進入點／組裝**：`main.py`、`env_bootstrap.py`、`database.py`、`models.py`
+
+**Controller／Handler**（HTTP）：
+- `services/user_router.py` — 登入、註冊、使用者、授權申請、權限矩陣
+- `services/agent_router.py`、`review_router.py`、`lens_router.py` — `/api/architecture`
+- `services/collab_router.py` — 圖、聊天、分享、collab WS
+- `services/hierarchy_router.py`、`membership_router.py`、`memory_router.py`、`requirement_field_router.py`
+- `cost/estimate_intake_router.py`、`cost/advice_stream_router.py`
+- `iac/iac_router.py`
+- `services/brain_gateway.py` — `/api/brain/ws`
+
+**Service／UseCase**：`auth.py`、`rbac.py`、`activity.py`、各 `*_facade.py`／`*_service.py`、`design_agent.py`、`diagram_builder.py`、`work_orchestrator.py`、`intent_routing*.py`、`session_store.py`、`llm_provider.py`、`cost/*`、`iac/*`
+
+**Middleware／授權**：FastAPI `HTTPBearer`（`auth.security_bearer`）；story 閘 `require_story_action`；部分 router 把授權放 facade 而不掛 dependency。
+
+**Model**：`models.py` 的 ORM class（User 至 MemoryAuditEvent）
+
+**Migration／schema 補丁**：`database._ensure_*`、`backend/scripts/run_hierarchy_migration.py`、`run_meta_schema_migration.py`
+
+**Test**：`backend/tests/`（SQLite 為主）、`tests_pg/`、`tests_redis/`
+
+**獨立行程**：`backend/mcp_bridge/`（`python -m mcp_bridge`）
+
+## Frontend 分類
+
+**殼層**：`main.tsx`、`App.tsx`、`Layout.tsx`、`Sidebar.tsx`、`RouteGuard.tsx`
+
+**身分**：`pages/LoginPage.tsx`、`WaitingApprovalPage.tsx`、`context/AuthContext.tsx`、`auth-context.ts`
+
+**頁面**：Entry、Workspace、Assessment、Cost、Iac、Memory、Projects*、Members*、Admin、RolePermissions、AuthorizationRequests、Forbidden
+
+**功能模組**：`components/brain/`、`brain/`、`projects/`、`cost/`、`components/cost/`、`iac/`、`memory/`、`membership/`、`nav/featureGroups.ts`
+
+**契約型別（產生）**：`types/api.d.ts`、`types/ws-contract.d.ts`
 
 ## 程式模式
 
-- FastAPI `Depends` 做全域 story 閘門；專案可見性經注入閉包或 `project_access`。
-- 前端權限是 `useAuth().can(storyId, action)`；側欄與 CapabilityRoute 共用同一組 view 旗標。
-- 抓取兩層：`projectsApi`／`objectPickerData` 只發請求；state 在元件。
-- 意圖路由純函式區（types／decisions／predicate）與閘道 I/O 分離；`ROUTABLE_CAPABILITIES` 為能力 id 唯一清單。
-- ObjectPicker 擁有者判定唯一落點 `isOwnedByMe`（畫面可選性，非伺服器授權）。
+- 後端以套件＋router 分功能，授權有的在 dependency、有的在 facade。
+- 前端以路由＋CapabilityRoute 分頁；權限地圖來自 `/api/auth/me`。
+- 啟動時 `create_all` 加上一串 `_ensure_*`，不是 Alembic。
+- 契約檔 committed，CI 比對漂移。
 
-## 本次意圖相關目錄樹（節選）
+## 與本 intent 直接相關的檔案
 
-```
-frontend/src/components/brain/   EntryEmptyState, ObjectPicker*, ClarifyCandidates, …
-frontend/src/brain/              objectPickerData/Model, session, protocol
-frontend/src/projects/           projectsApi, fanoutQueue, share controls
-backend/services/                project_access, intent_routing*, brain_gateway*, work_orchestrator*
-```
+登入／註冊狀態機只經過：`LoginPage` → `user_router.register|login` → `auth.create_access_token` → `AuthContext.login` → `GET /me`。沒有郵件模組、沒有 OTP 模組、沒有 MFA 中介層。

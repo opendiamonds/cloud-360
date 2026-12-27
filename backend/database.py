@@ -171,6 +171,7 @@ def init_db():
     _ensure_iac_draft_schema()
     _ensure_diagram_status_schema()
     _ensure_project_access_schema()
+    _ensure_email_mfa_schema()
 
     db = SessionLocal()
     try:
@@ -266,6 +267,7 @@ def init_db():
         # 以重跑整份初始化腳本作為套用手段）。
         _apply_security_reviewer_j3a_view(db)
         _apply_platform_admin_k2_no_edit(db)
+        _ensure_auth_settings_row(db)
     except Exception as e:
         logger.error(f"初始化資料庫時發生錯誤: {e}")
         db.rollback()
@@ -672,6 +674,129 @@ def _ensure_last_activity_schema():
     logger.info("last_activity schema 檢查完成")
 
 
+def _ensure_email_mfa_schema():
+    """既有資料庫補上信箱／MFA 欄位與新表。create_all 不會 ALTER 舊表。"""
+    from sqlalchemy import inspect, text
+
+    dialect = engine.dialect.name
+    statements = [
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS supabase_user_id VARCHAR",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_supabase_user_id ON users (supabase_user_id)",
+        """
+        CREATE TABLE IF NOT EXISTS pending_signups (
+            id SERIAL PRIMARY KEY,
+            username VARCHAR NOT NULL UNIQUE,
+            email VARCHAR NOT NULL UNIQUE,
+            requested_role VARCHAR(64) NOT NULL,
+            supabase_user_id VARCHAR NOT NULL UNIQUE,
+            password_hash VARCHAR,
+            expires_at TIMESTAMPTZ NOT NULL,
+            created_at TIMESTAMPTZ DEFAULT now()
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS auth_challenges (
+            id VARCHAR(64) PRIMARY KEY,
+            user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
+            pending_signup_id INTEGER REFERENCES pending_signups (id) ON DELETE CASCADE,
+            purpose VARCHAR(32) NOT NULL,
+            first_factor VARCHAR(32) NOT NULL,
+            status VARCHAR(16) NOT NULL DEFAULT 'open',
+            expires_at TIMESTAMPTZ NOT NULL,
+            failed_attempts INTEGER NOT NULL DEFAULT 0,
+            enroll_secret VARCHAR,
+            identity_access_token VARCHAR,
+            identity_refresh_token VARCHAR,
+            google_email VARCHAR,
+            google_subject VARCHAR,
+            created_at TIMESTAMPTZ DEFAULT now()
+        )
+        """,
+        "ALTER TABLE auth_challenges ADD COLUMN IF NOT EXISTS identity_access_token VARCHAR",
+        "ALTER TABLE auth_challenges ADD COLUMN IF NOT EXISTS identity_refresh_token VARCHAR",
+        """
+        CREATE TABLE IF NOT EXISTS recovery_codes (
+            id SERIAL PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            code_hash VARCHAR NOT NULL,
+            used_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ DEFAULT now()
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS email_links (
+            id SERIAL PRIMARY KEY,
+            purpose VARCHAR(32) NOT NULL,
+            email VARCHAR NOT NULL,
+            token_hash VARCHAR NOT NULL UNIQUE,
+            expires_at TIMESTAMPTZ NOT NULL,
+            consumed_at TIMESTAMPTZ,
+            user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
+            pending_signup_id INTEGER REFERENCES pending_signups (id) ON DELETE CASCADE,
+            created_at TIMESTAMPTZ DEFAULT now()
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS attempt_windows (
+            id SERIAL PRIMARY KEY,
+            kind VARCHAR(16) NOT NULL,
+            subject_key VARCHAR(256) NOT NULL,
+            count INTEGER NOT NULL DEFAULT 0,
+            window_started_at TIMESTAMPTZ NOT NULL,
+            UNIQUE (kind, subject_key)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS auth_settings (
+            id INTEGER PRIMARY KEY,
+            min_acceptable_iat INTEGER NOT NULL,
+            updated_at TIMESTAMPTZ DEFAULT now()
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS auth_audit_events (
+            id SERIAL PRIMARY KEY,
+            action VARCHAR(64) NOT NULL,
+            actor_user_id INTEGER,
+            detail VARCHAR(256),
+            occurred_at TIMESTAMPTZ DEFAULT now()
+        )
+        """,
+    ]
+    if dialect == "sqlite":
+        statements = [
+            sql.replace("SERIAL PRIMARY KEY", "INTEGER PRIMARY KEY AUTOINCREMENT")
+            .replace("TIMESTAMPTZ", "TIMESTAMP")
+            .replace("ADD COLUMN IF NOT EXISTS", "ADD COLUMN")
+            for sql in statements
+        ]
+    with engine.begin() as conn:
+        inspector = inspect(conn)
+        existing_user_cols = set()
+        if "users" in inspector.get_table_names():
+            existing_user_cols = {c["name"] for c in inspector.get_columns("users")}
+        for sql in statements:
+            stripped = " ".join(sql.split())
+            if stripped.startswith("ALTER TABLE users ADD COLUMN"):
+                col = stripped.split("ADD COLUMN", 1)[1].strip().split()[0]
+                if col in existing_user_cols:
+                    continue
+            try:
+                conn.execute(text(sql))
+            except Exception as e:
+                logger.warning("email-mfa schema 補丁略過/失敗: %s — %s", sql[:80], e)
+        if dialect == "postgresql":
+            try:
+                conn.execute(text("ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL"))
+            except Exception as e:
+                logger.warning("password_hash 可空補丁略過/失敗: %s", e)
+    logger.info("email-mfa schema 檢查完成")
+
+
 def _ensure_project_access_schema():
     """既有資料庫補上專案分享與稽核表。create_all 不會改到已存在的舊庫。"""
     from sqlalchemy import text
@@ -904,3 +1029,25 @@ def _apply_security_reviewer_j3a_view(db) -> None:
     except Exception as e:
         db.rollback()
         logger.error("J3a 權限套用失敗，已復原：%s", e)
+
+
+def _ensure_auth_settings_row(db) -> None:
+    """切換當下記下最早可接受簽發時間。缺列時補一列；已存在則不覆寫。"""
+    from datetime import datetime, timezone
+    from models import AuthSetting
+
+    try:
+        row = db.query(AuthSetting).filter(AuthSetting.id == 1).first()
+        if row is None:
+            db.add(
+                AuthSetting(
+                    id=1,
+                    min_acceptable_iat=int(datetime.now(timezone.utc).timestamp()),
+                )
+            )
+            db.commit()
+            logger.info("已寫入 auth_settings 切換門檻")
+    except Exception as e:
+        db.rollback()
+        logger.error("auth_settings 切換門檻寫入失敗：%s", e)
+        raise

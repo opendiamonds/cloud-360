@@ -4,6 +4,10 @@
 --
 -- 單一腳本涵蓋：
 --   A) 核心：users / user_diagrams / diagram_shares（架構圖儲存與分享）
+--      users 含 email／supabase_user_id／email_verified／mfa_enabled／
+--      authorization_status；password_hash 可空。另有 pending_signups、auth_challenges、
+--      recovery_codes、email_links、attempt_windows、auth_settings、
+--      auth_audit_events（email-mfa-auth）
 --   B) A4：user_diagram_chats（聊天持久化）+ users.last_opened_diagram_id
 --      另含 users.last_activity_at（最後活動時間欄位）
 --   E) A3：architecture_reviews（評核結果）+ wa_lenses（Offline Lens 現行標準）
@@ -75,21 +79,109 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   username VARCHAR NOT NULL,
-  password_hash VARCHAR NOT NULL,
+  password_hash VARCHAR,
+  email VARCHAR,
+  supabase_user_id VARCHAR,
+  email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   role VARCHAR NOT NULL,
   is_active BOOLEAN DEFAULT TRUE,
+  authorization_status VARCHAR(32) NOT NULL DEFAULT 'approved',
   last_opened_diagram_id INTEGER,
   last_activity_at TIMESTAMP WITH TIME ZONE
 );
 
--- 既有資料庫補欄（本檔可重跑；後端啟動時的 _ensure_last_activity_schema 亦會補）
+-- 既有資料庫補欄（本檔可重跑；後端啟動時的 _ensure_*_schema 亦會補）
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS supabase_user_id VARCHAR;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS authorization_status VARCHAR(32) NOT NULL DEFAULT 'approved';
+ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
 
 COMMENT ON COLUMN users.last_activity_at IS
   '最後活動時間（UTC）。任何以有效憑證發出的請求都更新它，同一帳號至多每 5 分鐘寫一次。NULL = 從未活動，不套用逾期標示。刻意無預設值。';
 
 CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username);
 CREATE INDEX IF NOT EXISTS ix_users_id ON users (id);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_users_supabase_user_id ON users (supabase_user_id);
+
+CREATE TABLE IF NOT EXISTS pending_signups (
+  id SERIAL PRIMARY KEY,
+  username VARCHAR NOT NULL UNIQUE,
+  email VARCHAR NOT NULL UNIQUE,
+  requested_role VARCHAR(64) NOT NULL,
+  supabase_user_id VARCHAR NOT NULL UNIQUE,
+  password_hash VARCHAR,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS auth_challenges (
+  id VARCHAR(64) PRIMARY KEY,
+  user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
+  pending_signup_id INTEGER REFERENCES pending_signups (id) ON DELETE CASCADE,
+  purpose VARCHAR(32) NOT NULL,
+  first_factor VARCHAR(32) NOT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'open',
+  expires_at TIMESTAMPTZ NOT NULL,
+  failed_attempts INTEGER NOT NULL DEFAULT 0,
+  enroll_secret VARCHAR,
+  identity_access_token VARCHAR,
+  identity_refresh_token VARCHAR,
+  google_email VARCHAR,
+  google_subject VARCHAR,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS recovery_codes (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  code_hash VARCHAR NOT NULL,
+  used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS email_links (
+  id SERIAL PRIMARY KEY,
+  purpose VARCHAR(32) NOT NULL,
+  email VARCHAR NOT NULL,
+  token_hash VARCHAR NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
+  pending_signup_id INTEGER REFERENCES pending_signups (id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS attempt_windows (
+  id SERIAL PRIMARY KEY,
+  kind VARCHAR(16) NOT NULL,
+  subject_key VARCHAR(256) NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  window_started_at TIMESTAMPTZ NOT NULL,
+  UNIQUE (kind, subject_key)
+);
+
+CREATE TABLE IF NOT EXISTS auth_settings (
+  id INTEGER PRIMARY KEY,
+  min_acceptable_iat INTEGER NOT NULL,
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS auth_audit_events (
+  id SERIAL PRIMARY KEY,
+  action VARCHAR(64) NOT NULL,
+  actor_user_id INTEGER,
+  detail VARCHAR(256),
+  occurred_at TIMESTAMPTZ DEFAULT now()
+);
+
+INSERT INTO auth_settings (id, min_acceptable_iat)
+VALUES (1, 0)
+ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS user_diagrams (
   id SERIAL PRIMARY KEY,
@@ -665,11 +757,10 @@ COMMENT ON ROLE cloud360_memory IS
 
 -- 合併前必修第 31 列 (c)(g)（2026-10-31，純註解、無 DDL 變更）：
 --   (c) 成員關係的守門（停用守門、改選、升任管理者、自我降級／移出的管理者計數）以
---       「合格」判定，而合格判定讀 users.authorization_status。**本檔的 users DDL
---       沒有這一欄**——它由後端啟動時的 database.py `_ensure_*` 補丁以
---       `ALTER TABLE users ADD COLUMN IF NOT EXISTS authorization_status ...` 補上。
---       故只跑本檔、後端從未啟動過的資料庫，守門查詢會因缺欄失敗；後端至少啟動
---       一次之後才成立。
+--       「合格」判定，而合格判定讀 users.authorization_status。本檔的 users DDL
+--       與 `ALTER TABLE users ADD COLUMN IF NOT EXISTS authorization_status ...`
+--       都會建立這一欄。既有非空 volume 不會重跑本檔，仍由後端啟動時的
+--       database.py `_ensure_j5_schema` 補上。
 --   (g) 成員回填（services/membership_backfill.py 的 _BACKFILL_SQL，後端啟動時自動
 --       執行）**不看 users.is_active**：已停用擁有者的零成員專案同樣會被補成
 --       project_admin。這是刻意保留的現況（2026-10-31 裁決：只寫進文件、SQL 不變）；

@@ -8,9 +8,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Union
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -34,12 +34,7 @@ from models import (
     SystemRequirementField,
     WaLens,
 )
-from services.auth import (
-    verify_password,
-    get_password_hash,
-    create_access_token,
-    get_current_user,
-)
+from services.auth import get_current_user
 from services.activity import as_aware_utc, is_overdue, record_activity
 # U19 membership-service（契約 `K-16` 的 `existing_endpoint_extension`）：
 # 停用端點的 per-project 前置檢查與自動改選。經 **facade** 而非 service 層
@@ -136,22 +131,94 @@ CATALOG_EXCLUDED_STORIES = frozenset({"J1"})
 
 
 class LoginRequest(BaseModel):
-    username: str
     password: str
+    email: Optional[str] = None
+    username: Optional[str] = None
 
 
 class RegisterRequest(BaseModel):
     username: str
+    email: str
     password: str
     requested_role: str
 
 
 class LoginResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    username: str
+    next: str
+    access_token: Optional[str] = None
+    token_type: Optional[str] = None
+    username: Optional[str] = None
     role: Optional[str] = None
-    authorization_status: str = "approved"
+    authorization_status: Optional[str] = None
+    challenge_id: Optional[str] = None
+    verify_token: Optional[str] = None
+
+
+class VerifyEmailResponse(BaseModel):
+    next: str
+    challenge_id: Optional[str] = None
+
+
+class GoogleCompleteRequest(BaseModel):
+    challenge_id: str
+    username: str
+
+
+class ChallengeRequest(BaseModel):
+    challenge_id: str
+    totp: Optional[str] = None
+    recovery_code: Optional[str] = None
+
+
+class EnrollRequest(BaseModel):
+    challenge_id: str
+
+
+class EnrollConfirmRequest(BaseModel):
+    challenge_id: str
+    totp: str
+
+
+class RecoveryAckRequest(BaseModel):
+    challenge_id: str
+
+
+class LegacyBindRequest(BaseModel):
+    challenge_id: str
+    email: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    password: str
+
+
+class ForgotPasswordResponse(BaseModel):
+    detail: str
+
+
+class ResetPasswordResponse(BaseModel):
+    detail: str
+
+
+class EnrollStartResponse(BaseModel):
+    next: str
+    challenge_id: str
+    secret: str = ""
+    otpauth_url: str = ""
+    qr_svg: str = ""
+    mfa_enabled: bool = False
+
+
+class EnrollConfirmResponse(BaseModel):
+    next: str
+    challenge_id: str
+    recovery_codes: List[str]
+    mfa_enabled: bool
 
 
 class UserSchema(BaseModel):
@@ -201,6 +268,8 @@ class MeResponse(BaseModel):
     # 所以 spec-sync 把它報成漂移（#468）。可為 null：使用者尚未開過任何圖，
     # 或原圖已被刪除（外鍵為 ON DELETE SET NULL）。
     last_opened_diagram_id: Optional[int] = None
+    email: Optional[str] = None
+    mfa_enabled: bool = False
 
 
 class UpdateRoleRequest(BaseModel):
@@ -707,95 +776,147 @@ def roles_catalog(db: Session = Depends(get_db)):
 
 
 @router.post("/register", response_model=LoginResponse)
-def register(request: RegisterRequest, db: Session = Depends(get_db)):
-    username = request.username.strip().lower()
-    password = request.password
-    requested_role = normalize_role(request.requested_role.strip())
+def register(request: RegisterRequest, http_request: Request, db: Session = Depends(get_db)):
+    from services.identity_session import register_password
 
-    if not username or not password:
-        raise HTTPException(status_code=400, detail="帳號與密碼不可為空")
-    if len(username) < 3 or len(username) > 20:
-        raise HTTPException(status_code=400, detail="帳號長度必須在 3 到 20 個字元之間")
-    if len(password) < 6 or len(password) > 30:
-        raise HTTPException(status_code=400, detail="密碼長度必須在 6 到 30 個字元之間")
-    if not re.match("^[a-zA-Z0-9_]+$", username):
-        raise HTTPException(status_code=400, detail="帳號只能包含英文、數字與底線")
-    if not is_canonical_role(requested_role):
-        raise HTTPException(status_code=400, detail="請選擇有效的申請角色")
-
-    existing_user = db.query(User).filter(User.username == username).first()
-    if existing_user:
-        raise HTTPException(status_code=400, detail="該帳號已被註冊使用")
-
-    hashed_pw = get_password_hash(password)
-    new_user = User(
-        username=username,
-        password_hash=hashed_pw,
-        role=None,
-        is_active=True,
-        authorization_status="pending",
+    return register_password(
+        db,
+        username=request.username,
+        email=request.email,
+        password=request.password,
+        requested_role=request.requested_role,
+        request=http_request,
     )
-    db.add(new_user)
-    db.flush()
-    auth_req = RoleAuthorizationRequest(
-        user_id=new_user.id,
-        requested_role=requested_role,
-        status="pending",
-    )
-    db.add(auth_req)
-    db.commit()
-    db.refresh(new_user)
-
-    logger.info(
-        "【新帳號註冊】使用者 '%s' pending，申請角色 '%s'",
-        username,
-        requested_role,
-    )
-    _audit_append(
-        "User Registration",
-        f"註冊新帳號 {username} 申請 {requested_role}",
-        f"使用者 {username} 註冊成功，authorization_status=pending，等待管理員核准。",
-        "System_Auto",
-    )
-
-    access_token = create_access_token(data={"sub": new_user.username})
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "username": new_user.username,
-        "role": None,
-        "authorization_status": "pending",
-    }
 
 
 @router.post("/login", response_model=LoginResponse)
-def login(request: LoginRequest, db: Session = Depends(get_db)):
-    auth_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="帳號或密碼錯誤",
+def login(request: LoginRequest, http_request: Request, db: Session = Depends(get_db)):
+    from services.identity_session import login_password
+
+    if not (request.email or request.username):
+        raise HTTPException(status_code=400, detail="請輸入信箱或帳號")
+    return login_password(
+        db,
+        email=request.email,
+        username=request.username,
+        password=request.password,
+        request=http_request,
     )
 
-    user = db.query(User).filter(User.username == request.username.lower()).first()
-    if not user:
-        raise auth_exception
-    if not verify_password(request.password, user.password_hash):
-        raise auth_exception
-    if not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="您的帳號已被停用，請聯絡平台管理員",
-        )
 
-    if record_activity(db, user):
-        db.refresh(user)
-    access_token = create_access_token(data={"sub": user.username})
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "username": user.username,
-        "role": user.role,
-        "authorization_status": user.authorization_status or "approved",
-    }
+@router.get("/verify-email", response_model=VerifyEmailResponse)
+def verify_email(token: str = Query(...), db: Session = Depends(get_db)):
+    from services.identity_session import verify_email_token
+
+    return verify_email_token(db, token)
+
+
+@router.get("/google/start")
+def google_start():
+    from services.identity_session import google_start as start_google
+    import os
+
+    origin = os.environ.get("AUTH_CALLBACK_ORIGIN", "").strip() or "http://localhost:5173"
+    redirect_to = origin.rstrip("/") + "/api/auth/google/callback"
+    # 瀏覽器打本系統；後端再轉到 Google 或託管身分。測試 compose 的同源入口由 nginx 轉發。
+    from services.identity_adapter import issue_google_oauth_state
+
+    url = start_google(redirect_to, issue_google_oauth_state())
+    return RedirectResponse(url=url, status_code=302)
+
+
+@router.get("/google/callback")
+def google_callback(
+    http_request: Request,
+    code: Optional[str] = None,
+    error: Optional[str] = None,
+    state: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    from services.identity_session import google_callback as finish_google
+    import os
+
+    origin = os.environ.get("AUTH_CALLBACK_ORIGIN", "").strip() or "http://localhost:5173"
+    wants_json = "application/json" in (http_request.headers.get("accept") or "")
+    try:
+        payload = finish_google(db, code=code, error=error, state=state)
+    except HTTPException as exc:
+        if wants_json:
+            raise
+        detail = exc.detail if isinstance(exc.detail, str) else "未完成 Google 登入"
+        return RedirectResponse(
+            url=f"{origin.rstrip('/')}/login?google_error={detail}",
+            status_code=302,
+        )
+    if wants_json:
+        return payload
+    nxt = payload.get("next") or ""
+    challenge = payload.get("challenge_id") or ""
+    return RedirectResponse(
+        url=f"{origin.rstrip('/')}/login?google_next={nxt}&challenge_id={challenge}",
+        status_code=302,
+    )
+
+
+@router.post("/google/complete-username", response_model=LoginResponse)
+def google_complete_username(body: GoogleCompleteRequest, db: Session = Depends(get_db)):
+    from services.identity_session import complete_username
+
+    return complete_username(db, body.challenge_id, body.username)
+
+
+@router.post("/mfa/challenge", response_model=LoginResponse)
+def mfa_challenge(body: ChallengeRequest, db: Session = Depends(get_db)):
+    from services.identity_session import submit_challenge
+
+    return submit_challenge(
+        db,
+        challenge_id=body.challenge_id,
+        totp=body.totp,
+        recovery_code=body.recovery_code,
+    )
+
+
+@router.post("/mfa/enroll", response_model=EnrollStartResponse)
+def mfa_enroll(body: EnrollRequest, db: Session = Depends(get_db)):
+    from services.identity_session import start_enroll
+
+    return start_enroll(db, body.challenge_id)
+
+
+@router.post("/mfa/enroll/confirm", response_model=EnrollConfirmResponse)
+def mfa_enroll_confirm(body: EnrollConfirmRequest, db: Session = Depends(get_db)):
+    from services.identity_session import confirm_enroll
+
+    return confirm_enroll(db, body.challenge_id, body.totp)
+
+
+@router.post("/mfa/recovery/ack", response_model=LoginResponse)
+def mfa_recovery_ack(body: RecoveryAckRequest, db: Session = Depends(get_db)):
+    from services.identity_session import ack_recovery_saved
+
+    return ack_recovery_saved(db, body.challenge_id)
+
+
+@router.post("/legacy/bind", response_model=LoginResponse)
+def legacy_bind_email(body: LegacyBindRequest, db: Session = Depends(get_db)):
+    from services.identity_session import legacy_bind
+
+    return legacy_bind(db, body.challenge_id, body.email)
+
+
+@router.post("/password/forgot", response_model=ForgotPasswordResponse)
+def password_forgot(body: ForgotPasswordRequest, db: Session = Depends(get_db)):
+    from services.identity_session import forgot_password
+
+    return forgot_password(db, body.email)
+
+
+@router.post("/password/reset", response_model=ResetPasswordResponse)
+def password_reset(body: ResetPasswordRequest, db: Session = Depends(get_db)):
+    from services.identity_session import reset_password
+
+    return reset_password(db, body.token, body.password)
 
 
 @router.get("/me", response_model=MeResponse)
@@ -825,6 +946,8 @@ def get_me(
         ),
         "pending_request": pending,
         "last_opened_diagram_id": current_user.last_opened_diagram_id,
+        "email": current_user.email,
+        "mfa_enabled": bool(current_user.mfa_enabled),
     }
 
 

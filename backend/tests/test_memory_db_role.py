@@ -157,6 +157,8 @@ class MemoryPasswordPlumbingTest(unittest.TestCase):
         "POSTGRES_PASSWORD": "test-only-value-pg",
         "JWT_SECRET": "test-only-value-jwt",
         "REDIS_PASSWORD": "test-only-value-redis",
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_SERVICE_ROLE_KEY": "test-only-value-supabase-service",
     }
 
     def render(self, **extra):

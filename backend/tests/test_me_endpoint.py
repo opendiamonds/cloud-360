@@ -33,6 +33,8 @@ ME_FIELDS = {
     "permissions",
     "pending_request",
     "last_opened_diagram_id",
+    "email",
+    "mfa_enabled",
 }
 
 
@@ -50,6 +52,14 @@ class MeEndpointTest(unittest.TestCase):
         close_session(self.db)
 
     def test_response_field_set_matches_the_specification(self):
+        """
+        @purpose /me 欄位集合含 username、email、mfa_enabled
+        @api GET /api/auth/me -> 200 | 欄位集合與規格一致
+        @given 已覆寫目前使用者
+        @step GET /me | 200
+        @pass 回應鍵集合等於 ME_FIELDS
+        @story US6.1
+        """
         resp = self.client.get(ME_URL)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(set(resp.json().keys()), ME_FIELDS)

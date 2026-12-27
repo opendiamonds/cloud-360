@@ -1552,11 +1552,11 @@ test.describe('U14 entry page', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ access_token: `${body.username}-tok`, username: body.username, role: 'Platform_Admin', authorization_status: 'approved' }),
+        body: JSON.stringify({ next: 'session', access_token: `${body.username || body.email}-tok`, username: body.username || 'user', role: 'Platform_Admin', authorization_status: 'approved' }),
       });
     });
     const loginAs = async (name: string) => {
-      await page.getByPlaceholder('請輸入您的帳號').fill(name);
+      await page.getByTestId('login-email-input').fill(`${name}@example.test`);
       await page.getByPlaceholder('請輸入密碼').fill('pw');
       await page.getByRole('button', { name: '登入系統' }).click();
       await expect(page.getByTestId('brain-entry-page')).toBeVisible();
@@ -1603,11 +1603,11 @@ test.describe('U14 entry page', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ access_token: `${body.username}-tok`, username: body.username, role: 'Platform_Admin', authorization_status: 'approved' }),
+        body: JSON.stringify({ next: 'session', access_token: `${body.username || body.email}-tok`, username: body.username || 'user', role: 'Platform_Admin', authorization_status: 'approved' }),
       });
     });
     const loginAs = async (name: string) => {
-      await page.getByPlaceholder('請輸入您的帳號').fill(name);
+      await page.getByTestId('login-email-input').fill(`${name}@example.test`);
       await page.getByPlaceholder('請輸入密碼').fill('pw');
       await page.getByRole('button', { name: '登入系統' }).click();
       await expect(page.getByTestId('brain-entry-page')).toBeVisible();

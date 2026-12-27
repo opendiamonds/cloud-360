@@ -18,6 +18,9 @@
 #   JWT_SECRET         required   signs every login token
 #   REDIS_PASSWORD     required   Redis ACL password for the REDIS_USER below
 #   MEMORY_DB_PASSWORD required   password of the memory-only DB role cloud360_memory
+#   SUPABASE_URL       required   hosted identity project URL
+#   SUPABASE_SERVICE_ROLE_KEY required   backend-only identity admin key
+#   SUPABASE_ANON_KEY  optional    public anon key if the adapter needs it
 #   CLOUD360_BOOTSTRAP_ADMIN_PASSWORD optional one-time admin bootstrap password
 #   OPENROUTER_API_KEY required for a staging deploy -- enforced by the deploy job
 #                      in .github/workflows/deploy.yml, NOT here: this script
@@ -82,6 +85,8 @@ missing=""
 # backend builds its memory-only connection from it. Empty must be refused for
 # the same reason as REDIS_PASSWORD -- and the rollback path has no other guard.
 [ -n "${MEMORY_DB_PASSWORD:-}" ] || missing="${missing} MEMORY_DB_PASSWORD"
+[ -n "${SUPABASE_URL:-}" ] || missing="${missing} SUPABASE_URL"
+[ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || missing="${missing} SUPABASE_SERVICE_ROLE_KEY"
 if [ -n "${missing}" ]; then
   echo "render-env.sh: missing required value(s):${missing}" >&2
   exit 1
@@ -98,7 +103,7 @@ fi
 # its failure is even quieter than the database one: Redis accepts the truncated
 # password as the ACL user's password, `redis-cli ping` still answers PONG, the
 # healthcheck still passes, and the session store runs on "ab".
-for name in POSTGRES_PASSWORD JWT_SECRET REDIS_PASSWORD MEMORY_DB_PASSWORD N8N_PASSWORD GCP_BILLING_API_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+for name in POSTGRES_PASSWORD JWT_SECRET REDIS_PASSWORD MEMORY_DB_PASSWORD SUPABASE_SERVICE_ROLE_KEY SUPABASE_ANON_KEY N8N_PASSWORD GCP_BILLING_API_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
   eval "value=\${${name}:-}"
   case "${value}" in
     *'$'*)
@@ -152,4 +157,8 @@ BRAIN_ROUTER_TIMEOUT_SEC=5
 BRAIN_ROUTER_MAX_CALLS_PER_TURN=1
 BRAIN_ROUTER_MAX_RETRIES=0
 BRAIN_ROUTER_CONFIDENCE_THRESHOLD=0.7
+SUPABASE_URL=${SUPABASE_URL}
+SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}
+AUTH_CALLBACK_ORIGIN=https://cloud360.danniel.cc
 EOF

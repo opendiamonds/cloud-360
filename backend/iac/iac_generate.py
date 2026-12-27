@@ -780,7 +780,10 @@ def _resource_block(
             f"缺少 {missing}。未產生資源。\n"
         )
     if tf_type.endswith("_unsupported") or tf_type == "azurerm_unmapped":
-        return f"{header}# 無法轉換: {label}_{index} 沒有支援的 Terraform 資源，未產生資源。\n"
+        return (
+            f"{header}# 無法轉換: {label}_{index}（{resource.name}）"
+            " 沒有支援的 Terraform 資源，未產生資源。\n"
+        )
     body = _resource_body(tf_type, label, index, link)
     return f'{header}resource "{tf_type}" "{label}_{index}" {{\n{body}}}\n'
 
