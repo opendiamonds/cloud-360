@@ -15,16 +15,23 @@
 
 from __future__ import annotations
 
+import io
 import json
 import unittest
+import zipfile
 from types import SimpleNamespace
+from unittest import mock
 
 import tests.helpers  # noqa: F401  — mock psycopg2 before database/main
 from database import get_db
+from iac.iac_redact import SECRET_MANAGER_REFERENCE
 from iac.iac_session import get_session, reset_session
-from iac.iac_types import IacGateError, Resource
+from iac.iac_types import FileEntry, IacGateError, Resource
 from main import app
+from models import IacSavedDraft, ProjectShare, System
 from services.auth import get_current_user
+from services.hierarchy_facade import mint_principal
+from services.membership_facade import MembershipFacade
 from starlette.testclient import TestClient
 from tests.helpers import close_session, make_diagram, make_session, make_user
 
@@ -41,7 +48,7 @@ _DRAFT_FIELDS = {"draft_id", "diagram_id", "status", "module_tree", "created_at"
 _FILE_FIELDS = {"path", "content"}
 
 
-class IacHttpTests(unittest.TestCase):
+class _IacHttpCase(unittest.TestCase):
     def setUp(self):
         self.db = make_session()
         self.client = TestClient(app)
@@ -66,6 +73,8 @@ class IacHttpTests(unittest.TestCase):
         app.dependency_overrides[get_current_user] = lambda: user
         return user
 
+
+class IacHttpTests(_IacHttpCase):
     def test_generate_without_d1_edit_is_403(self):
         """
         @purpose 沒有 D1 edit 時 POST /generate 是 403
@@ -618,6 +627,393 @@ class IacHttpTests(unittest.TestCase):
         error = response.json()["error"]
         self.assertEqual(error["code"], "scan_failed")
         self.assertEqual(error["reason"], "checkov_missing")
+
+
+_PLAIN = "example-7x"
+_SECRET_MAIN = f'db_password = "{_PLAIN}"\n'
+
+
+def _module(main: str) -> list[dict]:
+    return [
+        {"path": "main.tf", "content": main},
+        {"path": "variables.tf", "content": ""},
+        {"path": "outputs.tf", "content": ""},
+    ]
+
+
+class IacHttpRedactionTests(_IacHttpCase):
+    def setUp(self):
+        super().setUp()
+        self.session.checkov_runner = lambda files, timeout: SimpleNamespace(
+            returncode=0, stdout=""
+        )
+
+    def _diagram(self, role: str = "Platform_Engineer"):
+        user = self._as(role, f"iac-redact-{role}")
+        return user, make_diagram(self.db, owner=user, title="遮蔽")
+
+    def _shared_diagram(self):
+        """圖主的架構圖，掛在分享給成員的專案上；目前登入的是成員。"""
+        owner = make_user(self.db, username="iac-owner", role="Project_Architect")
+        project = MembershipFacade(self.db).create_project_with_owner(
+            mint_principal(owner), name="共用專案"
+        )
+        system = System(project_id=project.id, name="結帳", is_default=False)
+        self.db.add(system)
+        self.db.commit()
+        diagram = make_diagram(self.db, owner=owner, title="結帳架構")
+        diagram.system_id = system.id
+        member = self._as("Platform_Engineer", "iac-member")
+        self.db.add(
+            ProjectShare(
+                project_id=project.id, recipient_user_id=member.id, shared_by_user_id=owner.id
+            )
+        )
+        self.db.commit()
+        return owner, member, diagram
+
+    def _store(self, user, diagram, main: str, **columns):
+        """直接放一筆舊存檔，不經過儲存端點。"""
+        row = IacSavedDraft(
+            user_id=user.id,
+            diagram_id=diagram.id,
+            draft_id="saved-1",
+            files_json=json.dumps(_module(main)),
+            **columns,
+        )
+        self.db.add(row)
+        self.db.commit()
+        return row
+
+    def _everything(self, diagram) -> str:
+        """這張圖的工作區、下載檔、儲存後的資料，以及送給 AI 的內容。"""
+        prompts = []
+
+        def _invoke(summary):
+            prompts.append(json.dumps(summary, ensure_ascii=False))
+            return "建議"
+
+        self.session.agent_invoke = _invoke
+        params = {"diagram_id": str(diagram.id)}
+        session = self.client.get(_SESSION, params=params)
+        download = self.client.get(_DOWNLOAD, params=params)
+        advice = self.client.post("/api/iac/advice", json={"diagram_id": diagram.id})
+        saved = self.client.post(
+            _SAVE, json={"diagram_id": diagram.id, "advice": session.json()["advice"]}
+        )
+        for response in (session, download, advice, saved):
+            self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(len(prompts), 1)
+        with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+            unzipped = [archive.read(name).decode("utf-8") for name in archive.namelist()]
+        self.db.expire_all()
+        rows = [
+            f"{row.files_json}{row.advice_text}{row.scan_advice_text}{row.scan_json}"
+            for row in self.db.query(IacSavedDraft).all()
+        ]
+        return "\n".join([session.text, advice.text, saved.text, *unzipped, *rows, *prompts])
+
+    def _replace(self, diagram, main: str):
+        return self.client.post(_FILES, json={"diagram_id": diagram.id, "files": _module(main)})
+
+    def test_generated_plaintext_reaches_no_output(self):
+        """
+        @purpose 產生草稿後，回應、下載檔、存檔、日誌與送給 AI 的內容都找不到明文
+        @given 替身產生器回傳含虛構明文的檔案
+        @step 產生（一般與串流各一次），再開啟工作區、下載、取得建議與儲存
+        @pass 全部找不到明文，內容為參照寫法
+        @api POST /api/iac/generate
+        @api GET /api/iac/session
+        @api GET /api/iac/download
+        @api POST /api/iac/advice
+        @api POST /api/iac/save
+        @story US5.3 AC5.3.3 BR4.1 BR5.1 NFR4.1 NFR4.2
+        """
+        _user, diagram = self._diagram()
+        self.session.generator = lambda resources: [
+            FileEntry(item["path"], item["content"]) for item in _module(_SECRET_MAIN)
+        ]
+        for headers in ({}, {"Accept": "text/event-stream"}):
+            with self.subTest(headers=headers), self.assertLogs(level="INFO") as captured:
+                created = self.client.post(
+                    _GENERATE, json={"diagram_id": diagram.id}, headers=headers
+                )
+                self.assertEqual(created.status_code, 200, created.text)
+                self.assertIn("main.tf", created.text)
+                seen = created.text + self._everything(diagram)
+                self.assertNotIn(_PLAIN, seen)
+                self.assertIn(SECRET_MANAGER_REFERENCE, seen)
+                self.assertNotIn(_PLAIN, "\n".join(captured.output))
+
+    def test_replaced_plaintext_reaches_no_output(self):
+        """
+        @purpose 存回含明文的檔案後，各種輸出都找不到明文；只有 D1 編輯權的人存回也會遮蔽
+        @given Platform_Engineer（D1 可編輯、D3 只能檢視）已有草稿
+        @step 存回含虛構明文的 main.tf，再查看各種輸出
+        @pass 存回的回應為 200 且已是參照寫法；其他輸出也找不到明文
+        @api POST /api/iac/files
+        @api GET /api/iac/download
+        @story US5.3 AC5.3.3 AC5.3.5 BR4.1 BR4.5 NFR4.1 NFR4.2
+        """
+        _user, diagram = self._diagram()
+        self.client.post(_GENERATE, json={"diagram_id": diagram.id})
+        with self.assertLogs(level="INFO") as captured:
+            replaced = self._replace(diagram, _SECRET_MAIN)
+            self.assertEqual(replaced.status_code, 200, replaced.text)
+            self.assertEqual(set(replaced.json()["draft"]), _DRAFT_FIELDS)
+            self.assertIn(SECRET_MANAGER_REFERENCE, replaced.text)
+            self.assertNotIn(_PLAIN, replaced.text + self._everything(diagram))
+        self.assertNotIn(_PLAIN, "\n".join(captured.output))
+
+    def test_saved_plaintext_is_masked_on_both_ways_in(self):
+        """
+        @purpose 開啟工作區與直接掃描都會遮蔽舊存檔，並捨棄舊的 AI 文字
+        @given 資料庫有一份含虛構明文的舊存檔，兩段 AI 文字也抄到同一個值
+        @step 重置記憶體後，分別以開啟工作區與直接掃描載入，再查看各種輸出
+        @pass 找不到明文；兩段 AI 文字都是空的；重新儲存後資料庫也沒有明文
+        @api GET /api/iac/session
+        @api POST /api/iac/scan
+        @api GET /api/iac/download
+        @api POST /api/iac/save
+        @story US5.3 AC5.3.3 BR4.1 BR4.3 NFR4.1 NFR4.5
+        """
+        user, diagram = self._diagram()
+        note = f"密碼是 {_PLAIN}"
+        row = self._store(user, diagram, _SECRET_MAIN, advice_text=note, scan_advice_text=note)
+        loads = {
+            "session": lambda: self.client.get(_SESSION, params={"diagram_id": str(diagram.id)}),
+            "scan": lambda: self.client.post(_SCAN, json={"diagram_id": diagram.id}),
+        }
+        for name, load in loads.items():
+            with self.subTest(name=name):
+                self.session = reset_session()
+                self.session.checkov_runner = lambda files, timeout: SimpleNamespace(
+                    returncode=0, stdout=""
+                )
+                row.files_json = json.dumps(_module(_SECRET_MAIN))
+                row.advice_text = row.scan_advice_text = note
+                self.db.commit()
+                loaded = load()
+                self.assertEqual(loaded.status_code, 200, loaded.text)
+                opened = self.client.get(_SESSION, params={"diagram_id": str(diagram.id)})
+                self.assertIsNone(opened.json()["advice"])
+                self.assertIsNone(opened.json()["scan_advice"])
+                seen = loaded.text + self._everything(diagram)
+                self.assertNotIn(_PLAIN, seen)
+                self.assertIn(SECRET_MANAGER_REFERENCE, seen)
+
+    def test_project_member_never_sees_the_owners_plaintext(self):
+        """
+        @purpose 專案成員開啟圖主的舊存檔時，也找不到明文
+        @given 圖主的舊存檔含虛構明文，架構圖掛在分享給成員的專案上
+        @step 成員開啟工作區並下載
+        @pass 兩者都是 200，找不到明文；圖主的存檔沒有被改動
+        @api GET /api/iac/session
+        @api GET /api/iac/download
+        @story US5.3 AC5.3.3 BR4.1 NFR4.2
+        """
+        owner, _member, diagram = self._shared_diagram()
+        row = self._store(owner, diagram, _SECRET_MAIN)
+        params = {"diagram_id": str(diagram.id)}
+        opened = self.client.get(_SESSION, params=params)
+        self.assertEqual(opened.status_code, 200, opened.text)
+        self.assertIn(SECRET_MANAGER_REFERENCE, opened.text)
+        self.assertNotIn(_PLAIN, opened.text)
+        download = self.client.get(_DOWNLOAD, params=params)
+        self.assertEqual(download.status_code, 200)
+        with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+            for name in archive.namelist():
+                self.assertNotIn(_PLAIN.encode(), archive.read(name))
+        self.db.refresh(row)
+        self.assertEqual(json.loads(row.files_json), _module(_SECRET_MAIN))
+
+    def test_member_save_never_touches_the_owners_row(self):
+        """
+        @purpose 專案成員開啟圖主的存檔再儲存時，只存成自己的一份
+        @given 圖主有一份含 AI 文字的存檔，架構圖掛在分享給成員的專案上
+        @step 成員開啟工作區，帶自己的說明按儲存，儲存兩次
+        @step 清空記憶體後，成員與圖主分別開啟工作區
+        @pass 圖主那列的檔案、AI 文字與更新時間都不變；成員只有一列自己的
+        @pass 兩人各自讀到自己的說明
+        @api GET /api/iac/session
+        @api POST /api/iac/save
+        @story US5.3 BR4.1
+        """
+        owner, member, diagram = self._shared_diagram()
+        row = self._store(owner, diagram, "a = 1\n", advice_text="圖主的說明")
+        stored = (row.files_json, row.advice_text, row.draft_id, row.updated_at)
+        params = {"diagram_id": str(diagram.id)}
+        opened = self.client.get(_SESSION, params=params)
+        self.assertEqual(opened.json()["advice"], "圖主的說明", opened.text)
+        for _ in range(2):
+            saved = self.client.post(
+                _SAVE, json={"diagram_id": diagram.id, "advice": "成員的說明"}
+            )
+            self.assertEqual(saved.status_code, 200, saved.text)
+        self.db.refresh(row)
+        self.assertEqual((row.files_json, row.advice_text, row.draft_id, row.updated_at), stored)
+        rows = self.db.query(IacSavedDraft).filter_by(diagram_id=diagram.id).all()
+        self.assertEqual(
+            {(item.user_id, item.advice_text) for item in rows},
+            {(owner.id, "圖主的說明"), (member.id, "成員的說明")},
+        )
+        for user, note in ((member, "成員的說明"), (owner, "圖主的說明")):
+            reset_session()
+            app.dependency_overrides[get_current_user] = lambda user=user: user
+            seen = self.client.get(_SESSION, params=params)
+            self.assertEqual(seen.status_code, 200, seen.text)
+            self.assertEqual(seen.json()["advice"], note)
+
+    def test_notes_are_masked_on_load_and_save(self):
+        """
+        @purpose 檔案乾淨、只有 AI 文字夾帶明文時，載入與儲存後都找不到明文
+        @given 乾淨的舊存檔，兩段 AI 文字夾帶虛構明文；瀏覽器也送出一段
+        @step 開啟工作區，再以含明文的 advice 儲存
+        @pass 回應與資料庫的 AI 文字都是 REDACTED，其餘說明保留
+        @api GET /api/iac/session
+        @api POST /api/iac/save
+        @story US5.3 BR4.6 NFR4.5
+        """
+        user, diagram = self._diagram()
+        note = f"請確認\npassword={_PLAIN}"
+        masked = "請確認\npassword=REDACTED"
+        row = self._store(user, diagram, "a = 1\n", advice_text=note, scan_advice_text=note)
+        params = {"diagram_id": str(diagram.id)}
+        opened = self.client.get(_SESSION, params=params).json()
+        self.assertEqual((opened["advice"], opened["scan_advice"]), (masked, masked))
+        # 掃描建議可能來自這次的 AI 回覆，儲存前同樣要遮蔽。
+        self.session.remember_scan_advice(user.id, diagram.id, note)
+        saved = self.client.post(_SAVE, json={"diagram_id": diagram.id, "advice": note})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.db.refresh(row)
+        self.assertEqual((row.advice_text, row.scan_advice_text), (masked, masked))
+        self.assertEqual(self.client.get(_SESSION, params=params).json()["advice"], masked)
+
+    def test_masking_failure_is_422_and_changes_nothing(self):
+        """
+        @purpose 遮蔽失敗時回 422 與指定代碼，草稿與存檔不變，回應與日誌沒有明文
+        @given 已有草稿、掃描與存檔；遮蔽丟出含明文的例外
+        @step 產生、存回、儲存，以及清空記憶體後開啟工作區與直接掃描
+        @pass 狀態碼都是 422，代碼符合各操作；草稿與存檔不變；找不到明文
+        @api POST /api/iac/generate
+        @api POST /api/iac/files
+        @api POST /api/iac/save
+        @api GET /api/iac/session
+        @api POST /api/iac/scan
+        @story US5.3 BR4.2 BR5.1 NFR4.3 NFR4.4
+        """
+        user, diagram = self._diagram()
+        body = {"diagram_id": diagram.id}
+        self.client.post(_GENERATE, json=body)
+        self.client.post(_SAVE, json={**body, "advice": "原本的說明"})
+        row = self.db.query(IacSavedDraft).one()
+        stored = (row.files_json, row.advice_text, row.updated_at)
+        kept = self.session.snapshot(user.id, diagram.id)
+        params = {"diagram_id": str(diagram.id)}
+        in_memory = [
+            ("generate_failed", lambda: self.client.post(_GENERATE, json=body)),
+            ("rewrite_failed", lambda: self._replace(diagram, _SECRET_MAIN)),
+            (
+                "rewrite_failed",
+                lambda: self.client.post(_SAVE, json={**body, "advice": f"token={_PLAIN}"}),
+            ),
+        ]
+        after_restart = [
+            ("rewrite_failed", lambda: self.client.get(_SESSION, params=params)),
+            ("rewrite_failed", lambda: self.client.post(_SCAN, json=body)),
+        ]
+        broken = {"side_effect": RuntimeError(f"password = {_PLAIN}")}
+        with (
+            mock.patch("iac.iac_session.redact_files", **broken),
+            mock.patch("iac.iac_session.redact_text", **broken),
+            self.assertLogs(level="INFO") as captured,
+        ):
+            for code, call in in_memory:
+                self._assert_refused(call(), code)
+            streamed = self.client.post(
+                _GENERATE, json=body, headers={"Accept": "text/event-stream"}
+            )
+            self.assertIn('"code": "generate_failed"', streamed.text)
+            self.assertNotIn(_PLAIN, streamed.text)
+            self.assertEqual(self.session.snapshot(user.id, diagram.id), kept)
+            for code, call in after_restart:
+                reset_session()
+                self._assert_refused(call(), code)
+        self.assertNotIn(_PLAIN, "\n".join(captured.output))
+        self.db.refresh(row)
+        self.assertEqual((row.files_json, row.advice_text, row.updated_at), stored)
+
+    def _assert_refused(self, response, code: str) -> None:
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(response.json()["error"]["code"], code)
+        self.assertNotIn(_PLAIN, response.text)
+
+    def test_own_save_failure_does_not_fall_back_to_the_owners(self):
+        """
+        @purpose 自己的存檔載入失敗時回報錯誤，不改讀圖主的存檔
+        @given 自己的存檔存在；遮蔽丟出例外
+        @step 開啟工作區
+        @pass status 422，代碼 rewrite_failed；沒有查詢共用專案的存檔
+        @api GET /api/iac/session
+        @story US5.3 BR4.2
+        """
+        user, diagram = self._diagram()
+        self._store(user, diagram, "a = 1\n")
+        with (
+            mock.patch("iac.iac_session.redact_files", side_effect=RuntimeError("x")),
+            mock.patch("iac.iac_router._saved_draft_on_shared_project") as shared,
+        ):
+            opened = self.client.get(_SESSION, params={"diagram_id": str(diagram.id)})
+        self._assert_refused(opened, "rewrite_failed")
+        shared.assert_not_called()
+
+    def test_oversized_save_is_reported(self):
+        """
+        @purpose 舊存檔太大時回報 slot_too_large，不當成沒有草稿
+        @given 大小上限縮小到比存檔小
+        @step 開啟工作區與直接掃描
+        @pass 兩者都是 422，代碼 slot_too_large
+        @api GET /api/iac/session
+        @api POST /api/iac/scan
+        @story US5.3 BR4.2 NFR7.3
+        """
+        user, diagram = self._diagram()
+        self._store(user, diagram, "a = 1\n")
+        with mock.patch("iac.iac_session.SLOT_LIMIT_BYTES", 10):
+            opened = self.client.get(_SESSION, params={"diagram_id": str(diagram.id)})
+            scanned = self.client.post(_SCAN, json={"diagram_id": diagram.id})
+        self._assert_refused(opened, "slot_too_large")
+        self._assert_refused(scanned, "slot_too_large")
+
+    def test_rewrite_allows_d3_edit_and_lists_masked_files(self):
+        """
+        @purpose 有 D3 編輯權可以執行改寫，連續兩次都列出被遮蔽的檔案；沒有則 403
+        @given Security_Reviewer（D3 可編輯）的草稿存回時被遮蔽且已掃描
+        @step 執行改寫兩次，再改用 Platform_Engineer 與 FinOps_Analyst 呼叫
+        @pass 兩次都是 200 且清單為 main.tf，回應欄位不變；其他角色是 403
+        @api POST /api/iac/secrets/rewrite
+        @story US5.3 AC5.3.5 BR4.4 BR4.5 NFR6.1
+        """
+        user, diagram = self._diagram("Security_Reviewer")
+        body = {"diagram_id": diagram.id}
+        self.session.generate(user.id, diagram.id, [Resource("web", "aws", "node")])
+        self.session.replace_files(
+            user.id,
+            diagram.id,
+            [FileEntry(item["path"], item["content"]) for item in _module(_SECRET_MAIN)],
+        )
+        scanned = self.client.post(_SCAN, json=body)
+        self.assertEqual(scanned.status_code, 200, scanned.text)
+        for _ in range(2):
+            done = self.client.post(_REWRITE, json=body)
+            self.assertEqual(done.status_code, 200, done.text)
+            self.assertEqual(set(done.json()), {"rewrite", "draft"})
+            self.assertEqual(done.json()["rewrite"]["rewritten_paths"], ["main.tf"])
+            self.assertEqual(set(done.json()["draft"]), _DRAFT_FIELDS)
+            self.assertNotIn(_PLAIN, done.text)
+        for role in ("Platform_Engineer", "FinOps_Analyst"):
+            self._as(role, f"iac-no-d3-{role}")
+            self.assertEqual(self.client.post(_REWRITE, json=body).status_code, 403)
 
 
 if __name__ == "__main__":

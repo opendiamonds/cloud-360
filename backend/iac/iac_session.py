@@ -7,7 +7,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeout
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 from iac.iac_agent import run_story_agent
@@ -21,12 +21,13 @@ from iac.iac_limits import (
     SLOT_LIMIT_BYTES,
 )
 from iac.iac_log import log_event
-from iac.iac_redact import redact_files
+from iac.iac_redact import redact_files, redact_text
 from iac.iac_scan import default_checkov_runner, run_checkov
 from iac.iac_types import (
     Draft,
     FileEntry,
     IacGateError,
+    Redaction,
     Resource,
     RewriteResult,
     ScanReport,
@@ -64,6 +65,8 @@ class _Slot:
     rewrites: list[RewriteResult] = field(default_factory=list)
     advice: str | None = None
     scan_advice: str | None = None
+    # 這份草稿被遮蔽過的檔名，只供「執行改寫」列出，不進回應也不存檔。
+    masked_paths: list[str] = field(default_factory=list)
     void: bool = False
 
 
@@ -260,9 +263,7 @@ class IacWorkspaceSession:
             raise IacGateError("missing_draft", "A succeeded draft is required.")
         report = self._select_report(user_id, diagram_id, report_id)
         self._note_agent("secrets/rewrite", user_id, diagram_id, len(draft.files), request_id)
-        redaction = redact_files(draft.files)
-        if slot_nbytes(redaction.files) > SLOT_LIMIT_BYTES:
-            raise IacGateError("slot_too_large", "Draft exceeds the 16 MiB slot limit.")
+        redaction = _mask_files(draft.files, "rewrite_failed")
         updated = Draft(
             draft_id=draft.draft_id,
             diagram_id=draft.diagram_id,
@@ -271,20 +272,22 @@ class IacWorkspaceSession:
             files=list(redaction.files),
             created_at=draft.created_at,
         )
-        result = RewriteResult(
-            rewrite_id=str(uuid.uuid4()),
-            draft_id=draft.draft_id,
-            report_id=report.report_id,
-            status="succeeded",
-            rewritten_paths=list(redaction.rewritten_paths),
-            created_at=_now(),
-        )
         with self._lock:
             slot = self._slots.get((user_id, diagram_id))
             if slot is None or slot.void or slot.draft is None:
                 raise IacGateError("diagram_mismatch", "diagram_id changed during rewrite.")
             if slot.draft.draft_id != draft.draft_id:
                 raise IacGateError("diagram_mismatch", "diagram_id changed during rewrite.")
+            masked = {*slot.masked_paths, *redaction.rewritten_paths}
+            slot.masked_paths = [entry.path for entry in updated.files if entry.path in masked]
+            result = RewriteResult(
+                rewrite_id=str(uuid.uuid4()),
+                draft_id=draft.draft_id,
+                report_id=report.report_id,
+                status="succeeded",
+                rewritten_paths=list(slot.masked_paths),
+                created_at=_now(),
+            )
             slot.draft = updated
             slot.rewrites.append(result)
         log_event(
@@ -314,8 +317,18 @@ class IacWorkspaceSession:
         scan_advice: str | None = None,
         scan: ScanReport | None = None,
     ) -> None:
-        """Put a database draft into an empty slot so download and scan can see it."""
+        """Put a database draft into an empty slot so download and scan can see it.
+
+        舊存檔先遮蔽再放入。檔案有被遮蔽時，內容已和存檔不同，舊的 AI 文字也可能
+        抄到明文，因此不帶入掃描結果與 AI 文字。
+        """
         self._activate(user_id, diagram_id)
+        redaction = _mask_files(draft.files, "rewrite_failed")
+        if redaction.rewritten_paths:
+            advice = scan_advice = scan = None
+        else:
+            advice = self.mask_note(advice)
+            scan_advice = self.mask_note(scan_advice)
         with self._lock:
             slot = self._slots.get((user_id, diagram_id))
             if slot is None or slot.void:
@@ -328,12 +341,19 @@ class IacWorkspaceSession:
                     slot.scan_advice = scan_advice
                 _keep_saved_scan(slot, scan)
                 return
-            slot.draft = draft
+            # 讀的可能是圖主的存檔；之後儲存一律寫進目前使用者自己那列。
+            slot.draft = replace(draft, user_id=user_id, files=list(redaction.files))
+            slot.masked_paths = list(redaction.rewritten_paths)
             slot.advice = advice or None
             slot.scan_advice = scan_advice or None
             slot.reports.clear()
             _keep_saved_scan(slot, scan)
             slot.void = False
+
+    @staticmethod
+    def mask_note(text: str | None) -> str | None:
+        """遮蔽 AI 文字裡夾帶的賦值；失敗時不回傳原文。"""
+        return _masked(lambda: redact_text(text), "rewrite_failed") if text else None
 
     def remember_advice(self, user_id: int, diagram_id: int, advice: str | None) -> None:
         with self._lock:
@@ -445,14 +465,13 @@ class IacWorkspaceSession:
         for entry in files:
             if not is_safe_relative_path(entry.path):
                 raise IacGateError("generate_failed", "Generate failed. Retry the request.")
-        if slot_nbytes(files) > SLOT_LIMIT_BYTES:
-            raise IacGateError("slot_too_large", "Draft exceeds the 16 MiB slot limit.")
+        redaction = _mask_files(files, "generate_failed")
         draft = Draft(
             draft_id=str(uuid.uuid4()),
             diagram_id=diagram_id,
             user_id=user_id,
             status="succeeded",
-            files=list(files),
+            files=list(redaction.files),
             created_at=_now(),
         )
         with self._lock:
@@ -472,6 +491,7 @@ class IacWorkspaceSession:
             slot.reports.clear()
             slot.rewrites.clear()
             slot.draft = draft
+            slot.masked_paths = list(redaction.rewritten_paths)
             slot.advice = None
             slot.scan_advice = None
         return draft
@@ -533,16 +553,14 @@ class IacWorkspaceSession:
                     "invalid_files",
                     "Draft files must be main.tf, variables.tf, and outputs.tf.",
                 )
-        if slot_nbytes(files) > SLOT_LIMIT_BYTES:
-            raise IacGateError("slot_too_large", "Draft exceeds the 16 MiB slot limit.")
         by_path = {entry.path: entry for entry in files}
-        ordered = [by_path[path] for path in REQUIRED_PATHS]
+        redaction = _mask_files([by_path[path] for path in REQUIRED_PATHS], "rewrite_failed")
         draft = Draft(
             draft_id=str(uuid.uuid4()),
             diagram_id=diagram_id,
             user_id=user_id,
             status="succeeded",
-            files=ordered,
+            files=list(redaction.files),
             created_at=_now(),
         )
         with self._lock:
@@ -554,6 +572,7 @@ class IacWorkspaceSession:
             slot.reports.clear()
             slot.rewrites.clear()
             slot.draft = draft
+            slot.masked_paths = list(redaction.rewritten_paths)
             slot.scan_advice = None
         return draft
 
@@ -594,6 +613,7 @@ class IacWorkspaceSession:
         slot.rewrites.clear()
         slot.advice = None
         slot.scan_advice = None
+        slot.masked_paths = []
         slot.void = True
 
     def _touch_lru_locked(self, user_id: int, diagram_id: int) -> None:
@@ -627,6 +647,36 @@ def reset_session() -> IacWorkspaceSession:
     with _singleton_lock:
         _singleton = IacWorkspaceSession()
         return _singleton
+
+
+def _mask_files(files: list[FileEntry], failure: str) -> Redaction:
+    """草稿存入前的唯一入口：檢查大小、遮蔽、再檢查一次大小。在鎖外呼叫。"""
+    _check_size(files)
+    redaction = _masked(lambda: redact_files(files), failure)
+    _check_size(redaction.files)
+    return redaction
+
+
+def _masked(run, failure: str):
+    """執行遮蔽。失敗的例外可能含檔案內容，因此離開 except 後才丟新的錯誤。"""
+    result = None
+    try:
+        result = run()
+    except Exception:  # noqa: BLE001 — 原因不得寫進日誌或回應
+        pass
+    if result is None:
+        message = (
+            "Generate failed. Retry the request."
+            if failure == "generate_failed"
+            else "The request failed. Retry."
+        )
+        raise IacGateError(failure, message)
+    return result
+
+
+def _check_size(files: list[FileEntry]) -> None:
+    if slot_nbytes(files) > SLOT_LIMIT_BYTES:
+        raise IacGateError("slot_too_large", "Draft exceeds the 16 MiB slot limit.")
 
 
 def _now() -> str:

@@ -6,10 +6,11 @@
 from __future__ import annotations
 
 import ast
+import re
 import unittest
 from pathlib import Path
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from iac.iac_generate import (
@@ -88,12 +89,12 @@ class IacGeneratorTests(unittest.TestCase):
     def test_pure_modules_do_not_import_io_or_http(self):
         """
         @purpose 純函式核心不 import httpx、資料庫 Session 或 HTTPException
-        @given iac_generate.py、iac_scan.py、iac_redact.py 原始碼
+        @given iac_generate.py、iac_scan.py、iac_redact.py、iac_hcl_scan.py 原始碼
         @step 以 ast 走訪 import
         @pass 沒有禁用模組或名稱
         @story BR1.8
         """
-        for name in ("iac_generate.py", "iac_scan.py", "iac_redact.py"):
+        for name in ("iac_generate.py", "iac_scan.py", "iac_redact.py", "iac_hcl_scan.py"):
             tree = ast.parse((_IAC / name).read_text(encoding="utf-8"))
             found = set(_names(tree))
             self.assertTrue(found.isdisjoint(_FORBIDDEN_ROOTS), name)
@@ -392,13 +393,15 @@ class IacGeneratorProperties(unittest.TestCase):
             unique_by=lambda item: item[1],
         )
     )
+    # 結尾有底線、認得的資源（名稱加引號）與認不得的資源，每次都要測到。
+    @example([("aws", "A__"), ("aws", "db"), ("aws", "a__b"), ("gcp", "vpc")])
     @settings(max_examples=30, deadline=None)
     def test_every_name_and_non_primary_marker(self, pairs):
         """
         @purpose 每個輸入名稱都出現；非主要雲帶 experimental
         @given 1 到 6 個不重複名稱與雲別
         @step 產生 main.tf
-        @pass 每個名稱都在內容中；非主要雲的標記與雲名都在
+        @pass 每個名稱（去掉結尾底線）加序號都在內容中；非主要雲的標記與雲名都在
         @story US2.2 BR1.8
         """
         resources = [Resource(name, cloud, "node") for cloud, name in pairs]
@@ -407,8 +410,10 @@ class IacGeneratorProperties(unittest.TestCase):
             for entry in generate_module_tree(resources)
             if entry.path == "main.tf"
         )
-        for resource in resources:
-            self.assertIn(resource.name, main)
+        # 產生器會去掉名稱結尾的底線，再接上序號。
+        for index, resource in enumerate(resources):
+            label = f"{resource.name.rstrip('_')}_{index}"
+            self.assertRegex(main, rf"(?<![A-Za-z0-9_]){label}(?![A-Za-z0-9_])")
         self.assertNotRegex(main, r'resource "(?:aws|gcp|azure|generic)_node"')
         counts: dict[str, int] = {}
         for resource in resources:

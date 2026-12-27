@@ -508,3 +508,153 @@ test.describe('IaC 工作區', () => {
     await expect(page.getByTestId('iac-run-d3')).toBeVisible();
   });
 });
+
+const LOAD_NOTICE = '存檔無法讀取。請先不要重新產生，以免蓋掉原存檔。';
+const SAVE_NOTICE = '儲存失敗，原存檔沒有變更。請再儲存一次。';
+
+/** 攔截全部請求，不需要後端：後註冊者優先，因此先放兜底。 */
+async function setupOffline(page: Page) {
+  const full = storyPermission(true, true);
+  await page.addInitScript(() => sessionStorage.setItem('token', 'e2e-iac-token'));
+  await page.route('**/api/**', (route) =>
+    fulfillJson(route, route.request().method() === 'GET' ? [] : {}),
+  );
+  await page.route('**/api/auth/me', (route) =>
+    fulfillJson(route, {
+      id: 5301,
+      username: 'e2e-iac',
+      role: 'Project_Architect',
+      is_active: true,
+      authorization_status: 'approved',
+      permissions: { A1: full, D1: full, D2: full, D3: full },
+      pending_request: null,
+    }),
+  );
+  await stubCollab(page, { id: 42, title: 'Fixture diagram' });
+  await stubReady(page);
+  await page.routeWebSocket('**/api/**', () => undefined);
+}
+
+async function stubSession(page: Page, body: unknown, status = 200) {
+  await page.route('**/api/iac/session*', (route) => fulfillJson(route, body, status));
+}
+
+const failure = (code: string) => ({ error: { code, message: 'raw-should-not-be-shown' } });
+const loaded = (content: string) => ({
+  diagram_id: 42,
+  draft: draft(content),
+  latest_scan: null,
+  latest_rewrite: null,
+});
+
+test.describe('IaC 機密遮蔽', () => {
+  /**
+   * @purpose 舊存檔讀取失敗時提醒先不要重新產生；提醒在產生與掃描頁都看得到，重新產生後仍在。
+   * @given 開啟工作區回 422，代碼依序為 rewrite_failed 與 slot_too_large；產生可以成功
+   * @api GET /api/iac/session -> 422 | 存檔無法讀取
+   * @api POST /api/iac/generate -> 200 | 回傳新的草稿
+   * @ui /iac/:step | 產生頁與掃描頁的 iac-load-notice
+   * @step 打開掃描頁 | 出現 role 為 alert 的「存檔無法讀取。請先不要重新產生，以免蓋掉原存檔。」
+   * @step 打開產生頁 | 出現同一段提醒
+   * @step 按「產生 IaC」 | 預覽出現新草稿，提醒仍在
+   * @pass 兩種代碼、三個時機都看得到提醒，畫面沒有回應的原始訊息
+   * @story US5.3 BR4.2
+   */
+  test('存檔讀取失敗時持續提醒', async ({ page }) => {
+    await setupOffline(page);
+    await page.route('**/api/iac/generate', (route) => fulfillJson(route, { draft: draft(PREVIEW) }));
+    const notice = page.getByRole('alert').filter({ hasText: LOAD_NOTICE });
+    for (const code of ['rewrite_failed', 'slot_too_large']) {
+      await test.step(code, async () => {
+        await stubSession(page, failure(code), 422);
+        await page.goto('/iac/scan?diagramId=42');
+        await expect(notice).toBeVisible();
+        await page.goto('/iac/generate?diagramId=42');
+        await expect(notice).toBeVisible();
+        await page.getByTestId('iac-run-d1').click();
+        await expect(page.getByTestId('iac-hcl-preview')).toContainText(PREVIEW);
+        await expect(notice).toBeVisible();
+        await expect(page.getByTestId('iac-workspace')).not.toContainText('raw-should-not-be-shown');
+      });
+    }
+  });
+
+  /**
+   * @purpose 頁面已有草稿、掃描時才發現存檔無法讀取，也看得到提醒。
+   * @given 開啟工作區成功並帶回草稿；掃描回 422 rewrite_failed
+   * @api GET /api/iac/session -> 200 | 帶回草稿
+   * @api POST /api/iac/scan -> 422 | 代碼 rewrite_failed
+   * @ui /iac/:step | 掃描頁的 iac-scan-error
+   * @step 打開掃描頁並按掃描 | 「掃描沒有完成」區塊出現「存檔無法讀取。請先不要重新產生，以免蓋掉原存檔。」
+   * @pass 提醒出現在掃描失敗的區塊
+   * @story US5.3 BR4.2
+   */
+  test('直接掃描時存檔無法讀取會提醒', async ({ page }) => {
+    await setupOffline(page);
+    await stubSession(page, loaded(PREVIEW));
+    await page.route('**/api/iac/scan', (route) => fulfillJson(route, failure('rewrite_failed'), 422));
+    await page.goto('/iac/scan?diagramId=42');
+    await page.getByTestId('iac-run-d2').click();
+    await expect(page.getByTestId('iac-scan-error')).toContainText(LOAD_NOTICE);
+  });
+
+  /**
+   * @purpose 儲存失敗時在按鈕旁說明，不出現會重新產生的「重試」；再按一次儲存可以成功。
+   * @given 工作區有草稿與 AI 說明；第一次儲存回 422 rewrite_failed，第二次成功
+   * @api POST /api/iac/save -> 422 | 第一次失敗
+   * @api POST /api/iac/save -> 200 | 第二次成功
+   * @ui /iac/:step | 產生頁與掃描頁的 iac-save、iac-save-notice
+   * @step 在產生頁按「儲存 IaC」 | 出現「儲存失敗，原存檔沒有變更。請再儲存一次。」，沒有 `iac-retry`，AI 說明與草稿仍在
+   * @step 再按一次 | 訊息改為「草稿與 AI 建議已存到資料庫」
+   * @step 在掃描頁儲存失敗一次 | 出現同一段失敗訊息，沒有 `iac-retry`
+   * @pass 兩頁都有失敗訊息且沒有重試，第二次儲存成功
+   * @story US5.3 BR4.2
+   */
+  test('儲存失敗時說明原存檔沒有變更且沒有重試', async ({ page }) => {
+    let failNext = true;
+    await setupOffline(page);
+    await stubSession(page, { ...loaded(KEEP), advice: 'fixture-advice' });
+    await page.route('**/api/iac/save', (route) =>
+      failNext
+        ? fulfillJson(route, failure('rewrite_failed'), 422)
+        : fulfillJson(route, { diagram_id: 42, draft_id: 'draft-fixture', saved_at: '2026-01-01T00:00:00Z' }),
+    );
+    const notice = page.getByTestId('iac-save-notice');
+    await page.goto('/iac/generate?diagramId=42');
+    await page.getByTestId('iac-save').click();
+    await expect(notice).toHaveText(SAVE_NOTICE);
+    await expect(page.getByTestId('iac-retry')).toHaveCount(0);
+    await expect(page.getByTestId('iac-hcl-preview')).toContainText(KEEP);
+    await expect(page.getByTestId('iac-workspace')).toContainText('fixture-advice');
+    failNext = false;
+    await page.getByTestId('iac-save').click();
+    await expect(notice).toHaveText('草稿與 AI 建議已存到資料庫');
+    failNext = true;
+    await page.goto('/iac/scan?diagramId=42');
+    await page.getByTestId('iac-save').click();
+    await expect(notice).toHaveText(SAVE_NOTICE);
+    await expect(page.getByTestId('iac-retry')).toHaveCount(0);
+  });
+
+  /**
+   * @purpose 套用修改後，畫面顯示伺服器回傳的內容，不留使用者輸入的原文。
+   * @given 工作區有草稿；存回的回應把密碼換成參照寫法
+   * @api POST /api/iac/files -> 200 | 回傳換過的內容
+   * @ui /iac/:step | 產生頁的 iac-edit-tf、iac-apply-edit 與 iac-hcl-preview
+   * @step 編輯 main.tf，輸入含虛構密碼的一行後按「套用修改」 | 預覽內容等於 `password = data.aws_secretsmanager_secret_version.cloud360.secret_string`
+   * @pass 工作區找不到輸入的虛構密碼
+   * @story US5.3 AC5.3.3
+   */
+  test('套用修改後顯示換過的內容', async ({ page }) => {
+    const reference = 'password = data.aws_secretsmanager_secret_version.cloud360.secret_string';
+    await setupOffline(page);
+    await stubSession(page, loaded(PREVIEW));
+    await page.route('**/api/iac/files', (route) => fulfillJson(route, { draft: draft(reference) }));
+    await page.goto('/iac/generate?diagramId=42');
+    await page.getByTestId('iac-edit-tf').click();
+    await page.getByTestId('iac-hcl-preview').fill(`password = "${FIXTURE_PLAINTEXT}"`);
+    await page.getByTestId('iac-apply-edit').click();
+    await expect(page.getByTestId('iac-hcl-preview')).toHaveText(reference);
+    await expect(page.getByTestId('iac-workspace')).not.toContainText(FIXTURE_PLAINTEXT);
+  });
+});
