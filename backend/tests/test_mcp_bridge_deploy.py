@@ -149,7 +149,8 @@ def scan_for_mcp_clients():
         (REPO_ROOT / "scripts", set()),
         (REPO_ROOT / "deploy", set()),
     ]
-    excluded_files = {COMPOSE.resolve()}
+    # filebeat.yml 只以容器名稱篩選要收集的日誌，不連線到 bridge，不是 client。
+    excluded_files = {COMPOSE.resolve(), (REPO_ROOT / "deploy/logging/shipper/filebeat.yml").resolve()}
     hits = []
     for root, skip_dirs in roots:
         if not root.exists():

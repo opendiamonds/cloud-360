@@ -1,0 +1,39 @@
+# 日誌收集程式（Filebeat）。由 deploy.yml 經 ../deploy-shipper.sh 安裝在 staging 主機。
+# 與主系統的 compose 分開，它壞掉或停掉都不影響網站。
+name: cloud360-log-shipper
+
+services:
+  filebeat:
+    build:
+      context: .
+      args:
+        # 不得比 Elasticsearch 新，否則 Filebeat 會拒絕傳送。
+        STACK_VERSION: ${LOG_STACK_VERSION}
+    image: cloud360-log-shipper:${LOG_STACK_VERSION}
+    restart: unless-stopped
+    # 容器日誌只有 root 讀得到。不掛 docker.sock：掛了等於給它整台主機的控制權。
+    user: root
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    environment:
+      LOG_ES_URL: ${LOG_ES_URL}
+      LOG_SHIPPER_PASSWORD: ${LOG_SHIPPER_PASSWORD}
+      LOG_ES_CA_FINGERPRINT: ${LOG_ES_CA_FINGERPRINT:-}
+    volumes:
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      # 記住讀到哪裡，更新或重啟後才不會重送或漏送。
+      - data:/usr/share/filebeat/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+
+volumes:
+  data:

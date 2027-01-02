@@ -1,0 +1,72 @@
+filebeat.inputs:
+  - type: filestream
+    id: cloud360-containers
+    paths: ["/var/lib/docker/containers/*/*-json.log"]
+    # 預設要滿 1024 bytes 才開始讀，剛啟動的容器會晚很多才出現；每行都含時間戳，256 已足夠辨識。
+    prospector.scanner.fingerprint.enabled: true
+    prospector.scanner.fingerprint.length: 256
+    file_identity.fingerprint: ~
+    parsers:
+      - container:
+          stream: all
+          format: docker
+      # Python 例外的多行內容併成一筆。
+      - multiline:
+          type: pattern
+          pattern: '^\s|^$|^Traceback |^During handling |^The above exception |^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Warning|Interrupt|Exit)(:|$)'
+          negate: false
+          match: after
+
+processors:
+  # 名稱來自主系統 compose 的 logging tag；沒有 tag 的（別的專案）一律不收。
+  - drop_event:
+      when:
+        not:
+          regexp:
+            docker.attrs.tag: '^cloud360-(backend|frontend|mcp-bridge|cloudflared|redis|ollama)-[0-9]+$'
+  - copy_fields:
+      fields:
+        - from: docker.attrs.tag
+          to: service.name
+  - replace:
+      fields:
+        - field: service.name
+          pattern: '^cloud360-(.+)-[0-9]+$'
+          replacement: '$1'
+  # 離開主機前先遮蔽：網址裡的權杖、Bearer、JWT、模型金鑰。
+  # db 不在上面的清單裡，因為 PostgreSQL 的錯誤日誌會帶出 SQL 內容。
+  - replace:
+      fields:
+        # 併行後每行會多一個換行，先收掉。
+        - field: message
+          pattern: '\n+'
+          replacement: "\n"
+        - field: message
+          pattern: '(?i)\b(token|access_token|refresh_token|id_token|code|state|verify|reset|key|apikey|api_key|password|secret)=[^&\s"'']+'
+          replacement: '$1=[REDACTED]'
+        - field: message
+          pattern: '(?i)bearer\s+[A-Za-z0-9._~+/=-]+'
+          replacement: 'Bearer [REDACTED]'
+        - field: message
+          pattern: 'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*'
+          replacement: '[REDACTED]'
+        - field: message
+          pattern: '\bsk-[A-Za-z0-9_-]{16,}'
+          replacement: '[REDACTED]'
+      ignore_missing: true
+      fail_on_error: true
+  - drop_fields:
+      fields: [agent, ecs, input, log.offset, log.file, docker, host]
+      ignore_missing: true
+
+setup.template.enabled: false
+setup.ilm.enabled: false
+
+output.elasticsearch:
+  hosts: ["${LOG_ES_URL}"]
+  username: cloud360_shipper
+  password: "${LOG_SHIPPER_PASSWORD}"
+  index: cloud360-logs
+  ssl.ca_trusted_fingerprint: "${LOG_ES_CA_FINGERPRINT}"
+
+logging.metrics.enabled: false
