@@ -73,6 +73,9 @@ services:
         # formula in infrastructure-specification.md §四 takes as an input.
         max-size: "50m"
         max-file: "5"
+        # Writes the container name into every log line, so the log shipper
+        # (deploy/logging/shipper) can tell services apart without docker.sock.
+        tag: "{{.Name}}"
     deploy:
       resources:
         limits:

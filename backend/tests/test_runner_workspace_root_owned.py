@@ -37,7 +37,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY_WF = REPO_ROOT / ".github" / "workflows" / "deploy.yml"
 RECLAIM_STEP = "Reclaim workspace paths that Docker created as root"
-CHECKOUT = "actions/checkout@v4"
+CHECKOUT = "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"  # v4
 
 # 替身 docker：解析 -v 與 -e，把容器內的 sh 在本機跑一次。/w、/bogus 換成主機路徑，
 # chown 換成只寫紀錄（非 root 無法真的 chown），並留下「容器跑過」的標記給替身 id 讀。

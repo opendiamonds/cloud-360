@@ -2448,6 +2448,8 @@ host 可連 mcp-bridge:8080/healthz：是／否
 
 ### 6. 相關文件
 
+- 日誌查詢（送到內網的 ELK，開發人員不必登入 staging 主機）：[`deploy/logging/README.md`](deploy/logging/README.md)
+
 | 文件 | 說明 |
 |---|---|
 | `schema_rbac.sql` | **建表 + 預設資料（含角色矩陣）** |
